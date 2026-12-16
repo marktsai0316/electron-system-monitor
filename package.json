@@ -15,7 +15,8 @@
     "start": "electron .",
     "test": "node --test tests/collector.test.cjs",
     "test:gui": "electron . --self-test",
-    "package": "node scripts/package.cjs"
+    "package": "node scripts/package.cjs",
+    "package:all": "node scripts/package-all.cjs"
   },
   "dependencies": {
     "vue": "3.5.47"

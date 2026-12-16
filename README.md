@@ -43,6 +43,23 @@ npm.cmd start
 
 完成上述建置後，在各目標平台執行 `npm run package`；輸出會顯示在 `artifacts/`。Windows 開啟 `SystemMonitor.exe`，Linux 開啟 `system-monitor`。保留整個輸出資料夾，不要只移動執行檔。這不是簽章安裝包，也不自動更新。Windows 原生執行仍須實測。
 
+## 在 Linux x64 一次打包兩平台
+
+保留原來的單平台 `npm run package`。如果要從 Linux／Ubuntu x64 一次產生 Linux 與 Windows x64 的免安裝包，額外需要 `curl`、`zip`、`unzip`，以及可執行的 x86_64 MinGW 交叉編譯器。建議 LLVM MinGW UCRT；若不在 PATH，請用 `MINGW_CC` 指定。
+
+```bash
+sudo apt install curl zip unzip
+npm ci
+MINGW_CC=/你的/llvm-mingw/bin/x86_64-w64-mingw32-clang npm run package:all
+# 若 x86_64-w64-mingw32-clang 已在 PATH，直接執行 npm run package:all
+```
+
+指令會建置 Linux 版與 Windows 取樣程式，並依鎖定的 Electron 版本下載 Windows runtime；校驗 SHA-256 後才解壓。若已下載相同版本的官方 ZIP，可設 `ELECTRON_WINDOWS_ZIP=/path/to/electron-v<version>-win32-x64.zip` 省去重新下載，仍會驗證校驗碼。首次安裝 npm 相依以及 Linux 的 Electron runtime 仍需網路或本機快取。
+
+成功後在 `artifacts/electron-system-monitor-<version>-release-*/` 產出兩個 ZIP 與 `SHA256SUMS`，可在該目錄執行 `sha256sum -c SHA256SUMS`。每次使用新目錄，不覆蓋上一份發行包；對應的 `artifacts/.package-all-work-*/` 保留中間產物，可擇時自行清理。需要為兩個 runtime 預留數 GB 磁碟空間。
+
+打包只核對 Windows 執行檔的架構與 ZIP 完整性，不等於在原生 Windows 跑過。此指令不提交或上傳 GitHub，也不做簽章或製作安裝程式。
+
 ## 驗證
 
 ```bash
