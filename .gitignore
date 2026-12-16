@@ -1,0 +1,5 @@
+node_modules/
+build-native/
+dist-desktop/
+dist-ui/
+artifacts/

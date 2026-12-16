@@ -1,0 +1,31 @@
+{
+  "name": "electron-system-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only desktop system monitor for Windows and Linux",
+  "main": "dist-desktop/desktop/main.cjs",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build:native": "cmake -S native -B build-native -DCMAKE_BUILD_TYPE=Release && cmake --build build-native --config Release",
+    "build:web": "vite build",
+    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
+    "build": "npm run typecheck && npm run build:native && tsc -p tsconfig.desktop.json && npm run build:web",
+    "start": "electron .",
+    "test": "node --test tests/collector.test.cjs",
+    "test:gui": "electron . --self-test",
+    "package": "node scripts/package.cjs"
+  },
+  "dependencies": {
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-vue": "6.1.1",
+    "electron": "45.7.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vue-tsc": "3.4.2"
+  }
+}

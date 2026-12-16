@@ -1,0 +1,4156 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..a98b81a
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,5 @@
++node_modules/
++build-native/
++dist-desktop/
++dist-ui/
++artifacts/
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..412a41a
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,64 @@
++# Electron System Monitor 0.1.0
++
++現有 LVGL System Monitor 的獨立桌面版本。Electron + Vue 3／TypeScript 重做視窗，沿用 LVGL 1.8.1 的平台取樣 C 原始碼；不需要安裝 LVGL、SDL2 或 FreeRTOS。原 LVGL repo 未修改。
++
++## 功能
++
++- 預設內容尺寸 820 × 760 px。820 px 起為雙欄，低於 820 px 為單欄；DIMM 無論寬窄都是一個插槽一列。
++- Dashboard 的 System Usage 顯示 CPU、各 GPU、記憶體、系統磁碟，約每秒更新。GPU 百分比是忙碌程度，不是 VRAM。CPU 第一筆取樣前、驅動不支援或無權限時，顯示 Unavailable，不充作 0%。
++- Device Info 依序是 Board、OS、CPU、GPU、DRAM；主機板顯示廠牌、型號、BIOS/UEFI 版本與 Build Date（沿用韌體發行日）。DIMM 欄是模組廠牌，不是顆粒廠牌；只有韌體確認未裝才顯示 Empty。
++- 保留個別頁的捲動位置。頁籤可用方向鍵或 Home／End 操作。右上角為本機日期與時間。
++- About 顯示程式與 Electron／Chromium／Node.js 版本及建置生成的 SPDX 2.3 清單。範圍是直接 runtime 與打包進前端的套件，不是逐一列舉 Chromium 內部元件，也不是 CVE 掃描。這版沒有 CVE 按鈕。
++
++## Ubuntu／Linux x64：從原始碼啟動
++
++使用 Node.js 22.12+（本次 Node 24）、npm、CMake 3.22+、C 編譯器，以及可用的桌面工作階段。以下使用 Ninja；若電腦不是這個配置，可用預設 CMake 產生器。建置時需下載 npm 套件和固定版本的 Electron。監控執行不需要上網。
++
++```bash
++sudo apt install build-essential cmake ninja-build
++export CMAKE_GENERATOR=Ninja
++npm ci
++npm run build
++npm start
++```
++
++若缺少桌面函式庫，先用 `ldd node_modules/electron/dist/electron` 確認缺少哪個套件。不要將停用 Chromium 沙箱當作一般安裝步驟。
++
++## Windows 10／11 x64：從原始碼啟動
++
++安裝 Node.js 22.12+、CMake 3.22+ 與 C 工具鏈。若沿用 MSYS2 UCRT64，在 UCRT64 終端安裝 `mingw-w64-ucrt-x86_64-gcc` 和 `mingw-w64-ucrt-x86_64-ninja`，再用 PowerShell：
++
++```powershell
++$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
++$env:CMAKE_GENERATOR = "Ninja"
++$env:CC = "gcc"
++npm.cmd ci
++npm.cmd run build
++npm.cmd start
++```
++
++若改用 Visual Studio C 編譯器，請在對應的 Developer PowerShell 內使用 CMake 預設產生器。切換編譯器時要用乾淨的建置目錄，不要混用舊 CMake cache。
++
++## 產生免安裝的應用程式資料夾
++
++完成上述建置後，在各目標平台執行 `npm run package`；輸出會顯示在 `artifacts/`。Windows 開啟 `SystemMonitor.exe`，Linux 開啟 `system-monitor`。保留整個輸出資料夾，不要只移動執行檔。這不是簽章安裝包，也不自動更新。Windows 原生執行仍須實測。
++
++## 驗證
++
++```bash
++npm run typecheck
++npm test
++npm run test:gui
++# Linux：沒有實體桌面時可用 Xvfb 執行同一套視窗驗證
++xvfb-run -a -s "-screen 0 1280x900x24" npm run test:gui
++```
++
++GUI 測試會開可見視窗並改變其寬度，檢查真實取樣、時鐘、820／819 px 切換、分頁捲動、介面隔離和 SPDX 清單。要留畫面，可先設定 `MONITOR_TEST_SCREENSHOT_DIR`。Windows 也可從 PowerShell 執行 `npm.cmd test` 和 `npm.cmd run test:gui`，再對照工作管理員；合成或交叉編譯測試不能替代實機讀值。
++
++## 遷移界線
++
++- `ui/` 是新的前端，`desktop/` 是 Electron 主程序及 preload，`native/collector.c` 是逐行 JSON 的唯讀介面。
++- `native/legacy/` 沿用 [LVGL 1.8.1 公開來源](https://github.com/marktsai0316/lvgl-system-monitor/tree/89cef292491942725bcd748936c97455d4064f99/src)中的硬體取樣，不調用原 UI。Linux 由 /proc、/sys、DMI 和選用的 NVML 取得資訊；Windows 由 Windows API、SMBIOS、DXGI、PDH 取得。既有平台限制仍然存在。
++- 介面不能執行任意指令；Electron 主程序只啟動固定的本機取樣程式，不經 shell，僅把經驗證的快照傳給介面。沒有遠端內容、遙測或序號欄位。
++- `dist-ui/system-monitor.spdx.json` 隨建置生成，也會進入應用程式資料夾。Electron runtime 授權資訊以發行檔附帶的 notices 為準。本專案未自行替上游原始碼加上新授權。
++- `changes.diff` 是相對空專案的 Git patch，可用 `git apply --check` 驗證；不是套用在既有 LVGL repo 上的改動。
+diff --git a/desktop/collector.cts b/desktop/collector.cts
+new file mode 100644
+index 0000000..3ea0302
+--- /dev/null
++++ b/desktop/collector.cts
+@@ -0,0 +1,66 @@
++import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
++import { parseSnapshot, type MonitorState } from '../shared/model.cjs'
++
++export class Collector {
++  state: MonitorState = { status: 'connecting', snapshot: null, updatedAt: null }
++  private child: ChildProcessWithoutNullStreams | null = null
++  private pendingAt = 0
++  private retryAt = 0
++  private timer: NodeJS.Timeout
++  constructor(private readonly path: string) {
++    this.timer = setInterval(() => this.tick(), 1000)
++    this.tick()
++  }
++  stop() {
++    clearInterval(this.timer)
++    const child = this.child
++    this.child = null
++    child?.stdin.end()
++    child?.kill()
++  }
++  private tick() {
++    if (this.child === null && Date.now() >= this.retryAt) {
++      try { this.start() } catch { this.fail() }
++    }
++    if (this.child === null) return
++    if (this.pendingAt && Date.now() - this.pendingAt > 6000) { this.fail(); return }
++    if (!this.pendingAt) {
++      this.pendingAt = Date.now()
++      this.child.stdin.write('sample\n')
++    }
++  }
++  private start() {
++    const child = spawn(this.path, [], { windowsHide: true, shell: false })
++    this.child = child
++    let buffer = ''
++    child.stdout.setEncoding('utf8')
++    child.stderr.resume()
++    child.stdout.on('data', (chunk: string) => {
++      if (this.child !== child) return
++      buffer += chunk
++      if (buffer.length > 65536) { this.fail(); return }
++      let end: number
++      while ((end = buffer.indexOf('\n')) >= 0) {
++        const row = parseSnapshot(buffer.slice(0, end))
++        buffer = buffer.slice(end + 1)
++        if (!row || !this.pendingAt) { this.fail(); return }
++        this.pendingAt = 0
++        this.state = { snapshot: row, status: 'ready', updatedAt: Date.now() }
++      }
++    })
++    const onFailure = () => { if (this.child === child) this.fail() }
++    child.on('error', onFailure)
++    child.on('exit', onFailure)
++    child.stdin.on('error', onFailure)
++    child.stdout.on('error', onFailure)
++    child.stderr.on('error', onFailure)
++  }
++  private fail() {
++    const child = this.child
++    this.child = null
++    child?.kill()
++    this.pendingAt = 0
++    this.retryAt = Date.now() + 3000
++    this.state = { status: 'unavailable', snapshot: null, updatedAt: null }
++  }
++}
+diff --git a/desktop/main.cts b/desktop/main.cts
+new file mode 100644
+index 0000000..e4d0ec2
+--- /dev/null
++++ b/desktop/main.cts
+@@ -0,0 +1,62 @@
++import { app, BrowserWindow, ipcMain, Menu, net, protocol, session } from 'electron'
++import { readFileSync } from 'node:fs'
++import { join, resolve, sep } from 'node:path'
++import { pathToFileURL } from 'node:url'
++import { Collector } from './collector.cjs'
++import { testWindow } from './selftest.cjs'
++import type { About } from '../shared/model.cjs'
++
++const origin = 'app://monitor'
++protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }])
++let collector: Collector | null = null
++const selfTest = process.argv.includes('--self-test')
++const create = async () => {
++  const view = resolve(app.getAppPath(), 'dist-ui')
++  const collectorPath = join(app.isPackaged ? process.resourcesPath : app.getAppPath(),
++    ...(app.isPackaged ? ['collector'] : ['build-native', 'bin']),
++    process.platform === 'win32' ? 'monitor-collector.exe' : 'monitor-collector')
++  protocol.handle('app', req => {
++    try {
++      const u = new URL(req.url)
++      if (u.host !== 'monitor' || req.method !== 'GET') return new Response(null, { status: 403 })
++      const pathname = decodeURIComponent(u.pathname)
++      const path = resolve(view, '.' + (pathname === '/' ? '/index.html' : pathname))
++      if (!path.startsWith(view + sep)) return new Response(null, { status: 403 })
++      return net.fetch(pathToFileURL(path).href)
++    } catch { return new Response(null, { status: 400 }) }
++  })
++  session.defaultSession.setPermissionRequestHandler((_web, _permission, callback) => callback(false))
++  session.defaultSession.setPermissionCheckHandler(() => false)
++  if (process.platform !== 'darwin') Menu.setApplicationMenu(null)
++  const window = new BrowserWindow({
++    title: 'System Monitor', width: 820, height: 760, minWidth: 440, minHeight: 540,
++    useContentSize: true, backgroundColor: '#0c1526', show: false,
++    webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true,
++      sandbox: true, nodeIntegration: false, webSecurity: true, webviewTag: false }
++  })
++  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
++  window.webContents.on('will-navigate', e => e.preventDefault())
++  window.webContents.on('will-redirect', e => e.preventDefault())
++  window.webContents.on('will-attach-webview', e => e.preventDefault())
++  const knownFrame = (event: Electron.IpcMainInvokeEvent) => {
++    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame ||
++        event.senderFrame?.url !== origin + '/index.html') throw new Error('Rejected IPC sender')
++  }
++  collector = new Collector(collectorPath)
++  let sbom: About['sbom'] = null
++  try { sbom = JSON.parse(readFileSync(join(view, 'system-monitor.spdx.json'), 'utf8')) }
++  catch { console.error('SBOM unavailable') }
++  const about = { app: app.getVersion(), electron: process.versions.electron, chromium: process.versions.chrome,
++    node: process.versions.node, platform: process.platform + ' ' + process.arch, sbom }
++  ipcMain.handle('monitor:read', event => { knownFrame(event); return collector?.state })
++  ipcMain.handle('monitor:about', event => { knownFrame(event); return about })
++  window.once('ready-to-show', () => window.show())
++  await window.loadURL(origin + '/index.html')
++  if (selfTest) {
++    await testWindow(window)
++    app.quit()
++  }
++}
++app.once('window-all-closed', () => app.quit())
++app.on('before-quit', () => collector?.stop())
++app.whenReady().then(create).catch(e => { console.error(e); app.exit(1) })
+diff --git a/desktop/preload.cts b/desktop/preload.cts
+new file mode 100644
+index 0000000..f1efecd
+--- /dev/null
++++ b/desktop/preload.cts
+@@ -0,0 +1,7 @@
++import { contextBridge, ipcRenderer } from 'electron'
++import type { MonitorAPI } from '../shared/model.cjs'
++const api: MonitorAPI = {
++  read: () => ipcRenderer.invoke('monitor:read'),
++  about: () => ipcRenderer.invoke('monitor:about')
++}
++contextBridge.exposeInMainWorld('monitor', Object.freeze(api))
+diff --git a/desktop/selftest.cts b/desktop/selftest.cts
+new file mode 100644
+index 0000000..1abf008
+--- /dev/null
++++ b/desktop/selftest.cts
+@@ -0,0 +1,55 @@
++import type { BrowserWindow } from 'electron'
++import assert from 'node:assert/strict'
++import { mkdirSync, writeFileSync } from 'node:fs'
++import { join } from 'node:path'
++import { setTimeout } from 'node:timers/promises'
++
++export async function testWindow(win: BrowserWindow) {
++  const read = <T,>(js: string) => win.webContents.executeJavaScript(js) as Promise<T>
++  const wait = async (expr: string, label: string) => {
++    for (let i = 0; i < 55; i++) {
++      if (await read<boolean>(expr)) return
++      await setTimeout(150)
++    }
++    throw new Error('GUI timed out: ' + label)
++  }
++  const dir = process.env.MONITOR_TEST_SCREENSHOT_DIR
++  const snap = async (f: string) => {
++    if (!dir) return
++    mkdirSync(dir, { recursive: true })
++    writeFileSync(join(dir, f), (await win.capturePage()).toPNG())
++  }
++  const click = (s: string) => read(`document.querySelector(${JSON.stringify(s)}).click()`)
++  const cols = `getComputedStyle(document.querySelector('.metric-grid')).gridTemplateColumns.split(' ').length`
++  await wait(`document.querySelector('[data-status="ready"]') && document.querySelector('.metric-value').textContent.includes('%')`, 'live native samples')
++  assert.equal(await read('window.innerWidth'), 820)
++  assert.equal(await read(cols), 2)
++  assert.equal(await read('typeof require'), 'undefined')
++  const time = await read<string>(`document.querySelector('time').textContent`)
++  await wait(`document.querySelector('time').textContent !== ${JSON.stringify(time)}`, 'clock')
++  await snap('01-wide-usage.png')
++  await click('#tab-device')
++  await wait(`document.querySelector('#pane-device').offsetHeight > 0`, 'Device Info')
++  assert.equal(await read(`Array.from(document.querySelectorAll('#pane-device h2')).slice(0,3).map(e=>e.textContent).join('|')`),
++    'Board Information|OS Information|CPU Information')
++  await snap('02-wide-device.png')
++  win.setContentSize(819, 760)
++  await wait(`window.innerWidth === 819 && getComputedStyle(document.querySelector('.device-grid')).gridTemplateColumns.split(' ').length === 1`, '819 px single column')
++  win.setContentSize(490, 600)
++  await wait(`window.innerWidth === 490`, 'narrow content')
++  const scroll = await read<number>(`(() => {const el = document.querySelector('#pane-device'); el.scrollTop=210; return el.scrollTop})()`)
++  assert.ok(scroll > 0)
++  await click('#tab-usage')
++  await wait(`document.querySelector('#pane-usage').offsetHeight > 0`, 'System Usage')
++  assert.equal(await read(cols), 1)
++  await click('#tab-device')
++  await wait(`document.querySelector('#pane-device').scrollTop === ${scroll}`, 'scroll retention')
++  await snap('03-narrow-device.png')
++  await click('#nav-about')
++  await wait(`document.querySelector('#pane-about').innerText.includes('SPDX-2.3') &&
++    document.querySelector('#pane-about').innerText.includes('Electron')`, 'About SBOM')
++  await snap('04-narrow-about.png')
++  await click('#nav-dashboard')
++  await wait(`document.querySelector('#pane-device').scrollTop === ${scroll}`, 'scroll survives About')
++  console.log('PASS: real native sampling, ticking clock, 820/819 breakpoint, tabs, scroll retention, main/renderer isolation and SPDX About')
++}
+diff --git a/index.html b/index.html
+new file mode 100644
+index 0000000..ba421be
+--- /dev/null
++++ b/index.html
+@@ -0,0 +1,10 @@
++<!doctype html>
++<html lang="en">
++  <head>
++    <meta charset="UTF-8" />
++    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0">
++    <title>System Monitor</title>
++  </head>
++  <body><div id="app"></div><script type="module" src="/ui/main.ts"></script></body>
++</html>
+diff --git a/native/CMakeLists.txt b/native/CMakeLists.txt
+new file mode 100644
+index 0000000..61bd21d
+--- /dev/null
++++ b/native/CMakeLists.txt
+@@ -0,0 +1,27 @@
++cmake_minimum_required(VERSION 3.22)
++project(electron_monitor_native LANGUAGES C)
++set(CMAKE_C_STANDARD 11)
++set(CMAKE_C_STANDARD_REQUIRED ON)
++if(WIN32)
++    set(os_source legacy/os_info_windows.c legacy/windows_version.c)
++    set(platform_source legacy/board_info_windows.c legacy/system_usage_windows.c
++        legacy/hardware_info_windows.c legacy/gpu_usage_windows.c)
++elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
++    set(os_source legacy/os_info.c)
++    set(platform_source legacy/board_info_linux.c legacy/system_usage_linux.c
++        legacy/hardware_info_linux.c legacy/gpu_usage_linux.c)
++else()
++    message(FATAL_ERROR "This project supports Windows and Linux only.")
++endif()
++add_executable(monitor-collector collector.c ${os_source} ${platform_source}
++    legacy/board_info.c legacy/system_usage.c legacy/hardware_info_common.c legacy/gpu_usage_common.c)
++target_include_directories(monitor-collector PRIVATE legacy)
++set_target_properties(monitor-collector PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
++foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
++    set_target_properties(monitor-collector PROPERTIES "RUNTIME_OUTPUT_DIRECTORY_${config}" "${CMAKE_BINARY_DIR}/bin")
++endforeach()
++if(WIN32)
++    target_link_libraries(monitor-collector PRIVATE dxgi pdh)
++else()
++    target_link_libraries(monitor-collector PRIVATE ${CMAKE_DL_LIBS})
++endif()
+diff --git a/native/collector.c b/native/collector.c
+new file mode 100644
+index 0000000..c011771
+--- /dev/null
++++ b/native/collector.c
+@@ -0,0 +1,103 @@
++/* Read-only JSONL bridge: one snapshot per 'sample' received on stdin. */
++#include "board_info.h"
++#include "gpu_usage.h"
++#include "hardware_info.h"
++#include "os_info.h"
++#include "system_usage.h"
++#include <inttypes.h>
++#include <stdio.h>
++#include <string.h>
++
++static void quoted(const char *str)
++{
++    putchar('"');
++    for (const unsigned char *p = (const unsigned char *)str; *p; ++p) {
++        if (*p == '"' || *p == '\\') { putchar('\\'); putchar(*p); }
++        else if (*p < 32) printf("\\u%04x", (unsigned)*p);
++        else putchar(*p);
++    }
++    putchar('"');
++}
++
++static void field(const char *name, const char *str)
++{
++    quoted(name);
++    putchar(':');
++    quoted(str[0] ? str : "Unavailable");
++}
++
++static void maybe_percent(bool known, unsigned value)
++{
++    if (known && value <= 100) printf("%u", value);
++    else fputs("null", stdout);
++}
++
++static void capacity(const char *name, capacity_t c)
++{
++    quoted(name);
++    if (!c.valid) { fputs(":null", stdout); return; }
++    printf(":{\"used\":%" PRIu64 ",\"total\":%" PRIu64 ",\"percent\":%u}",
++           c.used, c.total, usage_capacity_percent(c));
++}
++
++int main(void)
++{
++    board_info_t board = {0};
++    os_info_t os = {0};
++    hardware_info_t hw = {0};
++    system_usage_t before = {0};
++    char request[32];
++    board_info_read(&board);
++    os_info_read(&os);
++    hardware_info_read(&hw);
++    gpu_usage_monitor_t *gpu = gpu_usage_create(&hw);
++    while (fgets(request, sizeof(request), stdin)) {
++        if (strcmp(request, "sample\n") && strcmp(request, "sample\r\n")) continue;
++        system_usage_t now = {0};
++        unsigned cpu = 0, gpu_values[HW_MAX_GPU] = {0};
++        bool available[HW_MAX_GPU] = {0};
++        system_usage_read(&now);
++        const bool cpu_valid = usage_cpu_percent(before.cpu, now.cpu, &cpu);
++        before = now;
++        if (gpu) gpu_usage_read(gpu, gpu_values, available);
++        fputs("{\"schema\":1,\"cpuUsage\":", stdout); maybe_percent(cpu_valid, cpu);
++        putchar(','); capacity("memory", now.memory);
++        putchar(','); capacity("storage", now.storage);
++        fputs(",\"board\":{", stdout);
++        field("manufacturer", board.manufacturer); putchar(',');
++        field("model", board.model); putchar(',');
++        field("firmware", board.firmware); putchar(',');
++        field("biosDate", board.bios_date);
++        fputs("},\"os\":{", stdout);
++        field("distribution", os.distribution); putchar(',');
++        field("kernel", os.kernel); putchar(',');
++        field("arch", os.architecture);
++        fputs("},\"cpu\":{", stdout);
++        field("vendor", hw.cpu.vendor); putchar(',');
++        field("model", hw.cpu.model);
++        printf(",\"physical\":%" PRIu32 ",\"logical\":%" PRIu32 "},\"gpus\":[",
++               hw.cpu.physical_cores, hw.cpu.logical_processors);
++        for (size_t i = 0; i < hw.gpu_count && i < HW_MAX_GPU; ++i) {
++            if(i) putchar(',');
++            putchar('{'); field("vendor", hw.gpus[i].vendor); putchar(',');
++            field("model", hw.gpus[i].model);
++            fputs(",\"vram\":", stdout);
++            if (hw.gpus[i].vram_known) printf("%" PRIu64, hw.gpus[i].dedicated_vram_bytes);
++            else fputs("null", stdout);
++            fputs(",\"usage\":", stdout); maybe_percent(available[i], gpu_values[i]);
++            putchar('}');
++        }
++        fputs("],\"dimms\":[", stdout);
++        for (size_t i = 0; i < hw.dimm_count && i < HW_MAX_DIMM; ++i) {
++            if(i) putchar(',');
++            putchar('{'); field("slot", hw.dimms[i].slot); putchar(',');
++            const bool empty = hw.dimms[i].state == HW_DIMM_EMPTY;
++            field("vendor", empty ? "Empty" : hw.dimms[i].vendor); putchar(',');
++            field("state", empty ? "empty" : hw.dimms[i].state == HW_DIMM_PRESENT ? "present" : "unknown");
++            putchar('}');
++        }
++        if (fputs("]}\n", stdout) == EOF || fflush(stdout) == EOF) break;
++    }
++    if (gpu) gpu_usage_destroy(gpu);
++    return 0;
++}
+diff --git a/native/legacy/board_info.c b/native/legacy/board_info.c
+new file mode 100644
+index 0000000..e25bd0e
+--- /dev/null
++++ b/native/legacy/board_info.c
+@@ -0,0 +1,128 @@
++#include "board_info.h"
++#include <stdbool.h>
++#include <stdio.h>
++#include <string.h>
++
++static bool blank(unsigned char c)
++{
++    return c <= 0x20 || c == 0x7f;
++}
++
++static bool equals_ascii_folded(const char *a, const char *b)
++{
++    while (*a && *b) {
++        char x = *a++;
++        if (x >= 'A' && x <= 'Z') x += 'a' - 'A';
++        if (x != *b++) return false;
++    }
++    return !*a && !*b;
++}
++
++void board_text_set(char dst[BOARD_FIELD_SIZE], const unsigned char *src, size_t len)
++{
++    static const char *const generic[] = {
++        "to be filled by o.e.m.", "to be filled by oem", "default string",
++        "not specified", "not available", "not applicable", "unknown",
++        "none", "n/a", "na", "system manufacturer", "system product name",
++        "system version", "base board manufacturer", "base board product name",
++        "base board version", "invalid", "undefined", "-"
++    };
++    dst[0] = '\0';
++    if (!src) return;
++    while (len && blank(*src)) { ++src; --len; }
++    while (len && blank(src[len - 1])) --len;
++    if (len >= BOARD_FIELD_SIZE) len = BOARD_FIELD_SIZE - 1;
++    for (size_t i = 0; i < len; ++i) {
++        unsigned char c = src[i];
++        dst[i] = c >= 0x20 && c <= 0x7e ? (char)c : '?';
++    }
++    dst[len] = '\0';
++    for (size_t i = 0; i < sizeof generic / sizeof generic[0]; ++i)
++        if (equals_ascii_folded(dst, generic[i])) { dst[0] = '\0'; break; }
++}
++
++static int decimal(const char *text, size_t n)
++{
++    int result = 0;
++    while (n--) {
++        if (*text < '0' || *text > '9') return -1;
++        result = result * 10 + *text++ - '0';
++    }
++    return result;
++}
++
++void board_bios_date_format(char dst[BIOS_DATE_SIZE], const char *raw)
++{
++    static const int month_days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
++    int y, m, d;
++    size_t n = strlen(raw);
++    dst[0] = '\0';
++    if ((n == 8 || n == 10) && raw[2] == '/' && raw[5] == '/') {
++        m = decimal(raw, 2);
++        d = decimal(raw + 3, 2);
++        y = decimal(raw + 6, n - 6);
++        if (n == 8 && y >= 0) y += 1900; /* Legacy SMBIOS dates explicitly mean 19yy. */
++    } else if (n == 10 && raw[4] == '-' && raw[7] == '-') {
++        y = decimal(raw, 4);
++        m = decimal(raw + 5, 2);
++        d = decimal(raw + 8, 2);
++    } else {
++        return;
++    }
++    if (y < 1900 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31) return;
++    bool leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
++    if (d > month_days[m - 1] + (m == 2 && leap)) return;
++    snprintf(dst, BIOS_DATE_SIZE, "%04d-%02d-%02d", y, m, d);
++}
++
++static void get_string(char dst[BOARD_FIELD_SIZE], const uint8_t *strings,
++                       const uint8_t *last_nul, uint8_t index)
++{
++    if (!index) return;
++    while (strings < last_nul && *strings) {
++        size_t len = (size_t)(last_nul - strings);
++        const uint8_t *end = memchr(strings, '\0', len);
++        if (!end) end = last_nul;
++        if (--index == 0) {
++            board_text_set(dst, strings, (size_t)(end - strings));
++            return;
++        }
++        strings = end == last_nul ? end : end + 1;
++    }
++}
++
++void board_info_parse_smbios(const uint8_t *data, size_t len, board_info_t *out)
++{
++    *out = (board_info_t){0};
++    bool picked = false, picked_motherboard = false;
++    for (size_t pos = 0; data && len - pos >= 4;) {
++        const uint8_t *record = data + pos;
++        size_t formatted = record[1];
++        if (formatted < 4 || formatted > len - pos) break;
++        size_t end = pos + formatted;
++        while (len - end >= 2 && (data[end] || data[end + 1])) ++end;
++        if (len - end < 2) break;
++        if (record[0] == 127) break;
++        const uint8_t *strings = record + formatted;
++        if (record[0] == 0 && formatted >= 6 && !out->firmware[0])
++            get_string(out->firmware, strings, data + end, record[5]);
++        /* SMBIOS Type 0, offset 08h is the release-date string index. */
++        if (record[0] == 0 && formatted >= 9 && !out->bios_date[0]) {
++            char raw[BOARD_FIELD_SIZE] = "";
++            get_string(raw, strings, data + end, record[8]);
++            board_bios_date_format(out->bios_date, raw);
++        }
++        if (record[0] == 2 && formatted >= 6) {
++            /* Type 2 board type at 0x0D, 0x0A = motherboard. */
++            const bool is_motherboard = formatted >= 14 && record[13] == 0x0a;
++            if (!picked || (is_motherboard && !picked_motherboard)) {
++                out->manufacturer[0] = out->model[0] = '\0';
++                get_string(out->manufacturer, strings, data + end, record[4]);
++                get_string(out->model, strings, data + end, record[5]);
++                picked = true;
++                picked_motherboard = is_motherboard;
++            }
++        }
++        pos = end + 2;
++    }
++}
+diff --git a/native/legacy/board_info.h b/native/legacy/board_info.h
+new file mode 100644
+index 0000000..59514f4
+--- /dev/null
++++ b/native/legacy/board_info.h
+@@ -0,0 +1,22 @@
++#ifndef BOARD_INFO_H
++#define BOARD_INFO_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++enum { BOARD_FIELD_SIZE = 128, BIOS_DATE_SIZE = 11 };
++typedef struct {
++    char manufacturer[BOARD_FIELD_SIZE];
++    char model[BOARD_FIELD_SIZE];
++    char firmware[BOARD_FIELD_SIZE];
++    char bios_date[BIOS_DATE_SIZE];
++} board_info_t;
++
++void board_info_read(board_info_t *out);
++void board_text_set(char dst[BOARD_FIELD_SIZE], const unsigned char *src, size_t len);
++void board_bios_date_format(char dst[BIOS_DATE_SIZE], const char *raw);
++void board_info_parse_smbios(const uint8_t *data, size_t len, board_info_t *out);
++#ifndef _WIN32
++void board_info_read_directory(const char *dir, board_info_t *out);
++#endif
++#endif
+diff --git a/native/legacy/board_info_linux.c b/native/legacy/board_info_linux.c
+new file mode 100644
+index 0000000..fcae058
+--- /dev/null
++++ b/native/legacy/board_info_linux.c
+@@ -0,0 +1,31 @@
++#include "board_info.h"
++#include <stdio.h>
++
++static void read_field(const char *dir, const char *name, char out[BOARD_FIELD_SIZE])
++{
++    char path[512];
++    int size = snprintf(path, sizeof path, "%s/%s", dir, name);
++    if (size < 0 || (size_t)size >= sizeof path) return;
++    FILE *file = fopen(path, "rb");
++    if (!file) return;
++    unsigned char raw[256];
++    size_t count = fread(raw, 1, sizeof raw, file);
++    if (!ferror(file)) board_text_set(out, raw, count);
++    fclose(file);
++}
++
++void board_info_read_directory(const char *dir, board_info_t *out)
++{
++    *out = (board_info_t){0};
++    read_field(dir, "board_vendor", out->manufacturer);
++    read_field(dir, "board_name", out->model);
++    read_field(dir, "bios_version", out->firmware);
++    char date[BOARD_FIELD_SIZE] = "";
++    read_field(dir, "bios_date", date);
++    board_bios_date_format(out->bios_date, date);
++}
++
++void board_info_read(board_info_t *out)
++{
++    board_info_read_directory("/sys/class/dmi/id", out);
++}
+diff --git a/native/legacy/board_info_windows.c b/native/legacy/board_info_windows.c
+new file mode 100644
+index 0000000..3879f77
+--- /dev/null
++++ b/native/legacy/board_info_windows.c
+@@ -0,0 +1,24 @@
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <stdlib.h>
++#include "board_info.h"
++
++void board_info_read(board_info_t *out)
++{
++    *out = (board_info_t){0};
++    /* The Windows provider signature is 'RSMB', represented without a
++       compiler-dependent multi-character literal. */
++    const DWORD rsmb = 0x52534d42u;
++    const UINT header = 8;
++    const UINT bytes = GetSystemFirmwareTable(rsmb, 0, NULL, 0);
++    if (bytes < header || bytes > 16u * 1024u * 1024u) return;
++    uint8_t *raw = malloc(bytes);
++    if (!raw) return;
++    const UINT read = GetSystemFirmwareTable(rsmb, 0, raw, bytes);
++    if (read >= header && read <= bytes) {
++        const uint32_t size = (uint32_t)raw[4] | (uint32_t)raw[5] << 8 |
++                              (uint32_t)raw[6] << 16 | (uint32_t)raw[7] << 24;
++        if (size <= read - header) board_info_parse_smbios(raw + header, size, out);
++    }
++    free(raw);
++}
+diff --git a/native/legacy/gpu_usage.h b/native/legacy/gpu_usage.h
+new file mode 100644
+index 0000000..768bb0e
+--- /dev/null
++++ b/native/legacy/gpu_usage.h
+@@ -0,0 +1,10 @@
++#ifndef GPU_USAGE_H
++#define GPU_USAGE_H
++#include "hardware_info.h"
++
++typedef struct gpu_usage_monitor gpu_usage_monitor_t;
++gpu_usage_monitor_t *gpu_usage_create(const hardware_info_t *info);
++void gpu_usage_read(gpu_usage_monitor_t *monitor, unsigned int percent[HW_MAX_GPU],
++                    bool available[HW_MAX_GPU]);
++void gpu_usage_destroy(gpu_usage_monitor_t *monitor);
++#endif
+diff --git a/native/legacy/gpu_usage_common.c b/native/legacy/gpu_usage_common.c
+new file mode 100644
+index 0000000..924f87d
+--- /dev/null
++++ b/native/legacy/gpu_usage_common.c
+@@ -0,0 +1,106 @@
++#include "gpu_usage_internal.h"
++#include <ctype.h>
++#include <errno.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++void gpu_usage_reset(unsigned int percent[HW_MAX_GPU], bool available[HW_MAX_GPU])
++{
++    for(size_t i=0;i<HW_MAX_GPU;++i) { percent[i]=0; available[i]=false; }
++}
++
++bool gpu_usage_parse_percent(const char *text,unsigned int *out)
++{
++    while(isspace((unsigned char)*text)) ++text;
++    if(!isdigit((unsigned char)*text)) return false;
++    errno=0;
++    char *end=NULL;
++    unsigned long value=strtoul(text,&end,10);
++    if(errno) return false;
++    while(isspace((unsigned char)*end)) ++end;
++    if(*end) return false;
++    *out=value>100ul ? 100u : (unsigned)value;
++    return true;
++}
++
++bool gpu_usage_valid_bdf(const char *bdf)
++{
++    if(strlen(bdf)!=12) return false;
++    for(size_t i=0;i<12;++i) {
++        char c=bdf[i];
++        if(i==4 || i==7) { if(c!=':') return false; }
++        else if(i==10) { if(c!='.') return false; }
++        else if(i==11) { if(c<'0' || c>'7') return false; }
++        else if(!isxdigit((unsigned char)c)) return false;
++    }
++    return true;
++}
++
++static bool prefix(const wchar_t **str,const wchar_t *expected)
++{
++    size_t n=wcslen(expected);
++    if(wcsncmp(*str,expected,n)) return false;
++    *str+=n;
++    return true;
++}
++
++static bool parse_num(const wchar_t **str,unsigned base,uint32_t *out)
++{
++    const wchar_t *p=*str; uint32_t n=0;
++    for(;;++p) {
++        unsigned d;
++        if(*p>=L'0' && *p<=L'9') d=(unsigned)(*p-L'0');
++        else if(*p>=L'a' && *p<=L'f') d=(unsigned)(*p-L'a'+10);
++        else if(*p>=L'A' && *p<=L'F') d=(unsigned)(*p-L'A'+10);
++        else break;
++        if(d>=base || n>(UINT32_MAX-d)/base) return false;
++        n=n*base+d;
++    }
++    if(p==*str) return false;
++    *str=p; *out=n;
++    return true;
++}
++
++bool gpu_usage_engine_name(const wchar_t *name,char id[48],uint32_t *physical,uint32_t *engine)
++{
++    uint32_t pid, hi, lo, p, e;
++    if(!name || !prefix(&name,L"pid_") || !parse_num(&name,10,&pid) ||
++       !prefix(&name,L"_luid_0x") || !parse_num(&name,16,&hi) ||
++       !prefix(&name,L"_0x") || !parse_num(&name,16,&lo) ||
++       !prefix(&name,L"_phys_") || !parse_num(&name,10,&p) ||
++       !prefix(&name,L"_eng_") || !parse_num(&name,10,&e) ||
++       !prefix(&name,L"_engtype_") || !*name) return false;
++    snprintf(id,48,"%08x_%08x",(unsigned)hi,(unsigned)lo);
++    *physical=p; *engine=e;
++    return true;
++}
++
++void gpu_usage_add_engine(gpu_engine_aggregate_t *agg,unsigned gpu,uint32_t physical,uint32_t engine,double value)
++{
++    if(gpu>=HW_MAX_GPU || !isfinite(value) || value<0.0) return;
++    if(value>100.0) value=100.0;
++    for(size_t i=0;i<agg->count;++i) {
++        gpu_engine_sample_t *r=&agg->entries[i];
++        if(r->gpu==gpu && r->physical==physical && r->engine==engine) {
++            r->value+=value;
++            if(r->value>100.0) r->value=100.0;
++            return;
++        }
++    }
++    if(agg->count>=GPU_ENGINE_MAX) { agg->overflow=true; return; }
++    agg->entries[agg->count++]=(gpu_engine_sample_t){gpu,physical,engine,value};
++}
++
++void gpu_usage_get_busiest(const gpu_engine_aggregate_t *agg,unsigned int percent[HW_MAX_GPU],
++                            bool available[HW_MAX_GPU])
++{
++    gpu_usage_reset(percent,available);
++    if(agg->overflow) return;
++    for(size_t i=0;i<agg->count;++i) {
++        const gpu_engine_sample_t *r=&agg->entries[i];
++        unsigned p=(unsigned)(r->value+0.5);
++        if(!available[r->gpu] || p>percent[r->gpu]) percent[r->gpu]=p;
++        available[r->gpu]=true;
++    }
++}
+diff --git a/native/legacy/gpu_usage_internal.h b/native/legacy/gpu_usage_internal.h
+new file mode 100644
+index 0000000..e691aad
+--- /dev/null
++++ b/native/legacy/gpu_usage_internal.h
+@@ -0,0 +1,19 @@
++#ifndef GPU_USAGE_INTERNAL_H
++#define GPU_USAGE_INTERNAL_H
++#include "gpu_usage.h"
++#include <wchar.h>
++#include <stdio.h>
++
++#define GPU_ENGINE_MAX 1024u
++typedef struct { unsigned gpu; uint32_t physical, engine; double value; } gpu_engine_sample_t;
++typedef struct { size_t count; bool overflow; gpu_engine_sample_t entries[GPU_ENGINE_MAX]; } gpu_engine_aggregate_t;
++
++void gpu_usage_reset(unsigned int percent[HW_MAX_GPU], bool available[HW_MAX_GPU]);
++bool gpu_usage_parse_percent(const char *text, unsigned *percent);
++bool gpu_usage_valid_bdf(const char *bdf);
++bool gpu_usage_engine_name(const wchar_t *name, char id[48], uint32_t *physical, uint32_t *engine);
++void gpu_usage_add_engine(gpu_engine_aggregate_t *agg, unsigned gpu, uint32_t physical,
++                          uint32_t engine, double value);
++void gpu_usage_get_busiest(const gpu_engine_aggregate_t *agg, unsigned int percent[HW_MAX_GPU],
++                            bool available[HW_MAX_GPU]);
++#endif
+diff --git a/native/legacy/gpu_usage_linux.c b/native/legacy/gpu_usage_linux.c
+new file mode 100644
+index 0000000..cb443b3
+--- /dev/null
++++ b/native/legacy/gpu_usage_linux.c
+@@ -0,0 +1,98 @@
++#include "gpu_usage_internal.h"
++#include <dlfcn.h>
++#include <stdlib.h>
++#include <string.h>
++
++/* Small declarations for stable NVML C ABI; optional driver library at run time. */
++typedef struct nvmlDevice_st *nvml_device_t;
++typedef struct { unsigned int gpu,memory; } nvml_utilization_t;
++typedef int (*nvml_init_t)(void);
++typedef int (*nvml_shutdown_t)(void);
++typedef int (*nvml_handle_t)(const char *,nvml_device_t *);
++typedef int (*nvml_get_utilization_t)(nvml_device_t,nvml_utilization_t *);
++
++struct gpu_usage_monitor {
++    size_t count;
++    char ids[HW_MAX_GPU][48];
++    nvml_device_t devices[HW_MAX_GPU];
++    void *library;
++    nvml_shutdown_t stop;
++    nvml_get_utilization_t utilization;
++};
++
++static bool read_busy(const char *id,unsigned *percent)
++{
++    static const char *const pattern[]={
++        "/sys/bus/pci/devices/%s/gpu_busy_percent",
++        "/sys/bus/pci/devices/%s/device/gpu_busy_percent"
++    };
++    for(size_t i=0;i<sizeof(pattern)/sizeof(*pattern);++i) {
++        char path[160],line[64];
++        int n=snprintf(path,sizeof(path),pattern[i],id);
++        if(n<0 || (size_t)n>=sizeof(path)) continue;
++        FILE *f=fopen(path,"r");
++        if(!f) continue;
++        bool ok=fgets(line,sizeof(line),f) && (strchr(line,'\n') || feof(f)) &&
++                gpu_usage_parse_percent(line,percent);
++        fclose(f);
++        if(ok) return true;
++    }
++    return false;
++}
++
++gpu_usage_monitor_t *gpu_usage_create(const hardware_info_t *info)
++{
++    if(!info || !info->gpu_count) return NULL;
++    gpu_usage_monitor_t *m=calloc(1,sizeof(*m));
++    if(!m) return NULL;
++    m->count=info->gpu_count<=HW_MAX_GPU ? info->gpu_count : HW_MAX_GPU;
++    bool nvidia=false;
++    for(size_t i=0;i<m->count;++i) {
++        const hw_gpu_t *g=&info->gpus[i];
++        if(gpu_usage_valid_bdf(g->sample_id)) {
++            snprintf(m->ids[i],sizeof(m->ids[i]),"%s",g->sample_id);
++            if(!strcmp(g->vendor,"NVIDIA")) nvidia=true;
++        }
++    }
++    if(!nvidia) return m;
++    m->library=dlopen("libnvidia-ml.so.1",RTLD_LOCAL|RTLD_LAZY);
++    if(!m->library) return m;
++    nvml_init_t init=(nvml_init_t)dlsym(m->library,"nvmlInit_v2");
++    m->stop=(nvml_shutdown_t)dlsym(m->library,"nvmlShutdown");
++    nvml_handle_t handle=(nvml_handle_t)dlsym(m->library,"nvmlDeviceGetHandleByPciBusId_v2");
++    m->utilization=(nvml_get_utilization_t)dlsym(m->library,"nvmlDeviceGetUtilizationRates");
++    if(!init || !m->stop || !handle || !m->utilization || init()!=0) {
++        dlclose(m->library);m->library=NULL;m->utilization=NULL;
++        return m;
++    }
++    for(size_t i=0;i<m->count;++i) {
++        if(!m->ids[i][0] || strcmp(info->gpus[i].vendor,"NVIDIA")) continue;
++        nvml_device_t device=NULL;
++        if(handle(m->ids[i],&device)==0) m->devices[i]=device;
++    }
++    return m;
++}
++
++void gpu_usage_read(gpu_usage_monitor_t *m,unsigned int percent[HW_MAX_GPU],bool available[HW_MAX_GPU])
++{
++    gpu_usage_reset(percent,available);
++    if(!m) return;
++    for(size_t i=0;i<m->count;++i) {
++        if(!m->ids[i][0]) continue;
++        unsigned value=0;
++        if(read_busy(m->ids[i],&value)) {
++            percent[i]=value; available[i]=true;
++        } else if(m->devices[i] && m->utilization) {
++            nvml_utilization_t sample={0};
++            if(m->utilization(m->devices[i],&sample)==0) {
++                percent[i]=sample.gpu>100u ? 100u : sample.gpu; available[i]=true;
++            }
++        }
++    }
++}
++void gpu_usage_destroy(gpu_usage_monitor_t *m)
++{
++    if(!m) return;
++    if(m->library) { m->stop(); dlclose(m->library); }
++    free(m);
++}
+diff --git a/native/legacy/gpu_usage_windows.c b/native/legacy/gpu_usage_windows.c
+new file mode 100644
+index 0000000..04df4ac
+--- /dev/null
++++ b/native/legacy/gpu_usage_windows.c
+@@ -0,0 +1,79 @@
++#ifndef _WIN32_WINNT
++#define _WIN32_WINNT 0x0601
++#endif
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <pdh.h>
++#include <pdhmsg.h>
++#include <stdlib.h>
++#include <string.h>
++#include "gpu_usage_internal.h"
++
++struct gpu_usage_monitor {
++    size_t count;
++    char ids[HW_MAX_GPU][48];
++    PDH_HQUERY query;
++    PDH_HCOUNTER counter;
++    bool primed;
++    gpu_engine_aggregate_t agg;
++};
++gpu_usage_monitor_t *gpu_usage_create(const hardware_info_t *info)
++{
++    if(!info || !info->gpu_count) return NULL;
++    gpu_usage_monitor_t *m=calloc(1,sizeof(*m));
++    if(!m) return NULL;
++    m->count=info->gpu_count<=HW_MAX_GPU ? info->gpu_count : HW_MAX_GPU;
++    for(size_t i=0;i<m->count;++i)
++        snprintf(m->ids[i],sizeof(m->ids[i]),"%s",info->gpus[i].sample_id);
++    /* English object and counter names translate even on localized Windows.
++     * FormattedCounterArray reads dynamic instances directly from the wildcard. */
++    if(PdhOpenQueryW(NULL,0,&m->query)!=ERROR_SUCCESS ||
++       PdhAddEnglishCounterW(m->query,L"\\GPU Engine(*)\\Utilization Percentage",0,&m->counter)!=ERROR_SUCCESS) {
++        gpu_usage_destroy(m);
++        return NULL;
++    }
++    return m;
++}
++
++void gpu_usage_read(gpu_usage_monitor_t *m,unsigned int percent[HW_MAX_GPU],bool available[HW_MAX_GPU])
++{
++    gpu_usage_reset(percent,available);
++    if(!m) return;
++    const bool primed=m->primed;
++    if(PdhCollectQueryData(m->query)!=ERROR_SUCCESS) { m->primed=false;return; }
++    m->primed=true;
++    if(!primed) return;
++    DWORD size=0,items=0;
++    if(PdhGetFormattedCounterArrayW(m->counter,PDH_FMT_DOUBLE|PDH_FMT_NOCAP100,
++                                    &size,&items,NULL)!=(PDH_STATUS)PDH_MORE_DATA ||
++       !size || size>8u*1024u*1024u) return;
++    const DWORD allocated=size;
++    PDH_FMT_COUNTERVALUE_ITEM_W *rows=malloc(size);
++    if(!rows) return;
++    if(PdhGetFormattedCounterArrayW(m->counter,PDH_FMT_DOUBLE|PDH_FMT_NOCAP100,
++                                    &size,&items,rows)==ERROR_SUCCESS &&
++       items<=allocated/sizeof(*rows)) {
++        m->agg.count=0;m->agg.overflow=false;
++        for(DWORD j=0;j<items;++j) {
++            const DWORD status=rows[j].FmtValue.CStatus;
++            if(status!=PDH_CSTATUS_VALID_DATA && status!=PDH_CSTATUS_NEW_DATA) continue;
++            char id[48];uint32_t phys,engine;
++            if(!gpu_usage_engine_name(rows[j].szName,id,&phys,&engine)) continue;
++            for(size_t i=0;i<m->count;++i) {
++                if(!strcmp(id,m->ids[i])) {
++                    gpu_usage_add_engine(&m->agg,(unsigned)i,phys,engine,rows[j].FmtValue.doubleValue);
++                    break;
++                }
++            }
++        }
++        gpu_usage_get_busiest(&m->agg,percent,available);
++    }
++    free(rows);
++}
++
++void gpu_usage_destroy(gpu_usage_monitor_t *m)
++{
++    if(!m) return;
++    if(m->query) PdhCloseQuery(m->query);
++    free(m);
++}
+diff --git a/native/legacy/hardware_info.h b/native/legacy/hardware_info.h
+new file mode 100644
+index 0000000..d2a5305
+--- /dev/null
++++ b/native/legacy/hardware_info.h
+@@ -0,0 +1,34 @@
++#ifndef HARDWARE_INFO_H
++#define HARDWARE_INFO_H
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#define HW_NAME 128
++#define HW_MAX_GPU 8
++#define HW_MAX_DIMM 16
++
++typedef enum { HW_DIMM_UNKNOWN, HW_DIMM_EMPTY, HW_DIMM_PRESENT } hw_dimm_state_t;
++typedef struct {
++    char vendor[HW_NAME], model[HW_NAME];
++    uint32_t physical_cores, logical_processors;
++} hw_cpu_t;
++typedef struct {
++    char vendor[HW_NAME], model[HW_NAME];
++    uint64_t dedicated_vram_bytes;
++    bool vram_known;
++    char sample_id[48]; /* Internal regional identifier for matching utilization. */
++} hw_gpu_t;
++typedef struct {
++    char slot[HW_NAME], vendor[HW_NAME];
++    hw_dimm_state_t state;
++} hw_dimm_t;
++typedef struct {
++    hw_cpu_t cpu;
++    hw_gpu_t gpus[HW_MAX_GPU];
++    hw_dimm_t dimms[HW_MAX_DIMM];
++    size_t gpu_count, dimm_count;
++} hardware_info_t;
++
++void hardware_info_read(hardware_info_t *out);
++#endif
+diff --git a/native/legacy/hardware_info_common.c b/native/legacy/hardware_info_common.c
+new file mode 100644
+index 0000000..a233bbf
+--- /dev/null
++++ b/native/legacy/hardware_info_common.c
+@@ -0,0 +1,110 @@
++#include "hardware_info_internal.h"
++#include <ctype.h>
++#include <string.h>
++
++void hw_text(char dst[HW_NAME], const char *src, size_t len)
++{
++    static const char *const placeholders[] = {
++        "unknown", "not specified", "not available", "none", "n/a",
++        "not present", "no dimm", "empty", "undefined",
++        "to be filled by o.e.m.", "default string"
++    };
++    char folded[HW_NAME];
++    while(len && isspace((unsigned char)*src)) { ++src; --len; }
++    while(len && isspace((unsigned char)src[len - 1])) --len;
++    if(len >= HW_NAME) len = HW_NAME - 1;
++    for(size_t i = 0; i < len; ++i) {
++        unsigned char c = (unsigned char)src[i];
++        dst[i] = c < 32 || c == 127 ? ' ' : (char)c;
++        folded[i] = (char)tolower(c);
++    }
++    dst[len] = folded[len] = '\0';
++    for(size_t i = 0; i < sizeof(placeholders) / sizeof(*placeholders); ++i) {
++        if(!strcmp(folded, placeholders[i])) { dst[0] = '\0'; return; }
++    }
++}
++
++void hw_cpu_vendor(hw_cpu_t *cpu, const char *id)
++{
++    const char *name = id;
++    if(!strcmp(id, "GenuineIntel") || !strcmp(id,"0x41")) name = !strcmp(id,"0x41") ? "Arm" : "Intel";
++    else if(!strcmp(id, "AuthenticAMD") || !strcmp(id, "AMDisbetter!")) name = "AMD";
++    else if(!strcmp(id, "CentaurHauls") || !strcmp(id, "VIA VIA VIA ")) name = "VIA";
++    else if(!strcmp(id, "GenuineTMx86") || !strcmp(id, "TransmetaCPU")) name = "Transmeta";
++    else if(!strcmp(id, "HygonGenuine")) name = "Hygon";
++    else if(!strcmp(id, "  Shanghai  ")) name = "Zhaoxin";
++    else if(!strcmp(id, "0x4e")) name = "NVIDIA";
++    else if(!strcmp(id, "0x51")) name = "Qualcomm";
++    else if(!strcmp(id, "0x61")) name = "Apple";
++    else if(!strcmp(id, "0xc0")) name = "Ampere";
++    hw_text(cpu->vendor,name,strlen(name));
++}
++
++const char *hw_gpu_vendor(unsigned id)
++{
++    switch(id) {
++        case 0x10de: return "NVIDIA";
++        case 0x1002: case 0x1022: return "AMD";
++        case 0x8086: return "Intel";
++        case 0x106b: return "Apple";
++        case 0x5143: return "Qualcomm";
++        case 0x1a03: return "ASPEED";
++        case 0x1af4: return "Red Hat";
++        case 0x15ad: return "VMware";
++        case 0x1234: return "QEMU";
++        case 0x1414: return "Microsoft";
++        default: return "";
++    }
++}
++
++static void smbios_string(char dst[HW_NAME], const uint8_t *str, const uint8_t *end, uint8_t index)
++{
++    if(index == 0) return;
++    while(str < end) {
++        const uint8_t *z = memchr(str, 0, (size_t)(end - str) + 1);
++        if(!z || z == str) return;
++        if(--index == 0) {
++            hw_text(dst, (const char *)str, (size_t)(z - str));
++            return;
++        }
++        str = z + 1;
++    }
++}
++
++/* Accept a raw structure table (not an entry point or the Windows header).
++ * End-of-table is optional on older firmware; a malformed record yields no
++ * DIMM data instead of interpreting unrelated trailing bytes as slots. */
++bool hw_parse_smbios_memory(hardware_info_t *out, const uint8_t *buf, size_t len)
++{
++    if(!out || !buf) return false;
++    out->dimm_count = 0;
++    memset(out->dimms, 0, sizeof(out->dimms));
++    for(size_t p = 0; p < len;) {
++        if(len-p < 4) goto malformed;
++        unsigned type = buf[p], formatted = buf[p+1];
++        if(formatted < 4 || formatted > len-p) goto malformed;
++        size_t end=p+formatted;
++        while(end+1<len && (buf[end] || buf[end+1])) ++end;
++        if(end+1>=len) goto malformed;
++        if(type==127) break;
++        if(type==17 && formatted>=17 && out->dimm_count < HW_MAX_DIMM) {
++            hw_dimm_t slot = {0};
++            smbios_string(slot.slot,buf+p+formatted,buf+end,buf[p+16]);
++            unsigned size = (unsigned)buf[p+12] | (unsigned)buf[p+13]<<8;
++            if(size==0) slot.state=HW_DIMM_EMPTY;
++            else {
++                slot.state=size==0xffffu ? HW_DIMM_UNKNOWN : HW_DIMM_PRESENT;
++                if(formatted>=24) smbios_string(slot.vendor,buf+p+formatted,buf+end,buf[p+23]);
++            }
++            /* A firmware-reported memory device can lack a locator. Preserve
++             * that row and let the UI indicate the label is unavailable. */
++            out->dimms[out->dimm_count++]=slot;
++        }
++        p=end+2;
++    }
++    return true;
++malformed:
++    out->dimm_count=0;
++    memset(out->dimms,0,sizeof(out->dimms));
++    return false;
++}
+diff --git a/native/legacy/hardware_info_internal.h b/native/legacy/hardware_info_internal.h
+new file mode 100644
+index 0000000..e928eaf
+--- /dev/null
++++ b/native/legacy/hardware_info_internal.h
+@@ -0,0 +1,13 @@
++#ifndef HARDWARE_INFO_INTERNAL_H
++#define HARDWARE_INFO_INTERNAL_H
++#include "hardware_info.h"
++#include <stdio.h>
++
++void hw_text(char dst[HW_NAME], const char *src, size_t len);
++void hw_cpu_vendor(hw_cpu_t *cpu, const char *id);
++const char *hw_gpu_vendor(unsigned id);
++bool hw_parse_smbios_memory(hardware_info_t *out, const uint8_t *buf, size_t len);
++#ifndef _WIN32
++void hw_linux_read_cpu(FILE *file, hw_cpu_t *out);
++#endif
++#endif
+diff --git a/native/legacy/hardware_info_linux.c b/native/legacy/hardware_info_linux.c
+new file mode 100644
+index 0000000..0818aae
+--- /dev/null
++++ b/native/legacy/hardware_info_linux.c
+@@ -0,0 +1,161 @@
++#include "hardware_info_internal.h"
++#include <ctype.h>
++#include <dirent.h>
++#include <errno.h>
++#include <inttypes.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++static bool number(const char *s, int base, uint64_t *out)
++{
++    while(isspace((unsigned char)*s)) ++s;
++    if(*s=='-' || *s=='+') return false;
++    errno=0;
++    char *end;
++    unsigned long long v=strtoull(s,&end,base);
++    if(s==end || errno) return false;
++    while(isspace((unsigned char)*end)) ++end;
++    if(*end) return false;
++    *out=(uint64_t)v;
++    return true;
++}
++
++typedef struct { unsigned package, core; } core_t;
++
++void hw_linux_read_cpu(FILE *file, hw_cpu_t *out)
++{
++    char line[512];
++    core_t seen[8192];
++    size_t used=0;
++    unsigned package=0, core=0;
++    bool have_package=false, have_core=false, have_processor=false, complete=true;
++    for(;;) {
++        bool eof=fgets(line,sizeof(line),file)==NULL;
++        if(eof || line[0]=='\n' || line[0]=='\r') {
++            if(have_processor) {
++                ++out->logical_processors;
++                if(!have_package || !have_core) complete=false;
++                else {
++                    bool exists=false;
++                    for(size_t i=0;i<used;++i) {
++                        if(seen[i].package==package && seen[i].core==core) { exists=true; break; }
++                    }
++                    if(!exists) {
++                        if(used<sizeof(seen)/sizeof(*seen)) seen[used++]=(core_t){package,core};
++                        else complete=false;
++                    }
++                }
++            }
++            if(eof) break;
++            have_package=have_core=have_processor=false;
++        } else {
++            char *val=strchr(line,':');
++            if(!val) continue;
++            char key[HW_NAME], str[HW_NAME];
++            hw_text(key,line,(size_t)(val-line));
++            ++val;
++            hw_text(str,val,strlen(val));
++            uint64_t n;
++            if(!strcmp(key,"processor") && number(str,10,&n)) have_processor=true;
++            else if(!strcmp(key,"physical id") && number(str,10,&n) && n<=UINT32_MAX) { package=(unsigned)n; have_package=true; }
++            else if(!strcmp(key,"core id") && number(str,10,&n) && n<=UINT32_MAX) { core=(unsigned)n; have_core=true; }
++            else if((!strcmp(key,"vendor_id") || !strcmp(key,"CPU implementer")) && !out->vendor[0]) hw_cpu_vendor(out,str);
++            else if((!strcmp(key,"model name") || !strcmp(key,"Processor")) && !out->model[0]) hw_text(out->model,str,strlen(str));
++        }
++    }
++    if(complete) out->physical_cores=(uint32_t)used;
++}
++
++static bool read_num(const char *root,const char *name,int base,uint64_t *n)
++{
++    char path[512], line[128];
++    int len=snprintf(path,sizeof(path),"%s/%s",root,name);
++    if(len<0 || (size_t)len>=sizeof(path)) return false;
++    FILE *file=fopen(path,"r");
++    if(!file) return false;
++    bool ok=fgets(line,sizeof(line),file) && number(line,base,n);
++    fclose(file);
++    return ok;
++}
++
++static void pci_name(unsigned vid,unsigned did, char model[HW_NAME])
++{
++    static const char *const all_paths[]={"/usr/share/hwdata/pci.ids","/usr/share/misc/pci.ids","/usr/share/pci.ids"};
++    for(size_t p=0;p<sizeof(all_paths)/sizeof(*all_paths);++p) {
++        FILE *f=fopen(all_paths[p],"r");
++        if(!f) continue;
++        char line[512], vendor[5], device[5];
++        snprintf(vendor,sizeof(vendor),"%04x",vid);
++        snprintf(device,sizeof(device),"%04x",did);
++        bool wanted=false;
++        while(fgets(line,sizeof(line),f)) {
++            size_t n=strlen(line);
++            if(n<6 || line[0]=='#' || line[0]=='\n') continue;
++            if(line[0]!='\t') {
++                if(wanted) break;
++                wanted=!strncmp(line,vendor,4) && isspace((unsigned char)line[4]);
++            } else if(wanted && line[1]!='\t' && !strncmp(line+1,device,4) && isspace((unsigned char)line[5])) {
++                hw_text(model,line+6,n-6);
++                break;
++            }
++        }
++        fclose(f);
++        if(model[0]) break;
++    }
++}
++
++static void read_gpus(hardware_info_t *out)
++{
++    const char *base="/sys/bus/pci/devices";
++    DIR *dir=opendir(base);
++    if(!dir) return;
++    const struct dirent *dev;
++    while(out->gpu_count<HW_MAX_GPU && (dev=readdir(dir))!=NULL) {
++        if(dev->d_name[0]=='.') continue;
++        char path[512];
++        int len=snprintf(path,sizeof(path),"%s/%s",base,dev->d_name);
++        if(len<0 || (size_t)len>=sizeof(path)) continue;
++        uint64_t cls=0, vid=0, did=0;
++        if(!read_num(path,"class",16,&cls) || (cls>>16)!=0x03 ||
++           !read_num(path,"vendor",16,&vid) || vid>0xffff ||
++           !read_num(path,"device",16,&did) || did>0xffff) continue;
++        hw_gpu_t *gpu=&out->gpus[out->gpu_count++];
++        if(strlen(dev->d_name)<sizeof(gpu->sample_id))
++            memcpy(gpu->sample_id,dev->d_name,strlen(dev->d_name)+1);
++        const char *v=hw_gpu_vendor((unsigned)vid);
++        hw_text(gpu->vendor,v,strlen(v));
++        pci_name((unsigned)vid,(unsigned)did,gpu->model);
++        if(!gpu->model[0])
++            snprintf(gpu->model,sizeof(gpu->model),"PCI %04x:%04x",(unsigned)vid,(unsigned)did);
++        /* Published by amdgpu when available; never count GTT, BAR size or shared RAM. */
++        if(vid==0x1002 && read_num(path,"mem_info_vram_total",10,&gpu->dedicated_vram_bytes))
++            gpu->vram_known=true;
++    }
++    closedir(dir);
++}
++
++void hardware_info_read(hardware_info_t *out)
++{
++    if(!out) return;
++    memset(out,0,sizeof(*out));
++    FILE *cpu=fopen("/proc/cpuinfo","r");
++    if(cpu) { hw_linux_read_cpu(cpu,&out->cpu); fclose(cpu); }
++    if(!out->cpu.logical_processors) {
++        long n=sysconf(_SC_NPROCESSORS_ONLN);
++        if(n>0 && (unsigned long)n<=UINT32_MAX) out->cpu.logical_processors=(uint32_t)n;
++    }
++    read_gpus(out);
++    /* When tables are root-only, leave data unavailable. No sudo and no subprocess. */
++    FILE *dmi=fopen("/sys/firmware/dmi/tables/DMI","rb");
++    if(dmi) {
++        const size_t cap=2u*1024u*1024u;
++        uint8_t *buffer=malloc(cap);
++        if(buffer) {
++            size_t n=fread(buffer,1,cap,dmi);
++            if(!ferror(dmi) && n<cap) hw_parse_smbios_memory(out,buffer,n);
++            free(buffer);
++        }
++        fclose(dmi);
++    }
++}
+diff --git a/native/legacy/hardware_info_windows.c b/native/legacy/hardware_info_windows.c
+new file mode 100644
+index 0000000..6a9b287
+--- /dev/null
++++ b/native/legacy/hardware_info_windows.c
+@@ -0,0 +1,131 @@
++#ifndef _WIN32_WINNT
++#define _WIN32_WINNT 0x0601
++#endif
++#define WIN32_LEAN_AND_MEAN
++#define COBJMACROS
++#include <windows.h>
++#include <dxgi.h>
++#include <stdlib.h>
++#include <string.h>
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(__i386__) || defined(__x86_64__)
++#include <cpuid.h>
++#endif
++#include "hardware_info_internal.h"
++
++#if defined(_M_IX86) || defined(_M_X64) || defined(__i386__) || defined(__x86_64__)
++static void cpuid_regs(unsigned leaf, uint32_t r[4])
++{
++#if defined(_MSC_VER)
++    int t[4];
++    __cpuid(t,(int)leaf);
++    memcpy(r,t,sizeof(t));
++#else
++    __cpuid(leaf,r[0],r[1],r[2],r[3]);
++#endif
++}
++
++static void read_cpuid(hw_cpu_t *out)
++{
++    uint32_t r[4];
++    char vendor[13]={0}, model[49]={0};
++    cpuid_regs(0,r);
++    memcpy(vendor,r+1,4);
++    memcpy(vendor+4,r+3,4);
++    memcpy(vendor+8,r+2,4);
++    hw_cpu_vendor(out,vendor);
++    cpuid_regs(0x80000000u,r);
++    if(r[0]>=0x80000004u) {
++        for(unsigned k=0;k<3;++k) {
++            cpuid_regs(0x80000002u+k,r); memcpy(model+16*k,r,16);
++        }
++        hw_text(out->model,model,strlen(model));
++    }
++}
++#endif
++
++static void read_cpu(hw_cpu_t *cpu)
++{
++#if defined(_M_IX86) || defined(_M_X64) || defined(__i386__) || defined(__x86_64__)
++    read_cpuid(cpu);
++#endif
++    cpu->logical_processors=GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
++    DWORD cap=0;
++    GetLogicalProcessorInformationEx(RelationProcessorCore,NULL,&cap);
++    if(!cap || cap>8u*1024u*1024u) return;
++    uint8_t *buf=malloc(cap);
++    if(!buf) return;
++    DWORD bytes=cap;
++    if(GetLogicalProcessorInformationEx(RelationProcessorCore,(void *)buf,&bytes) && bytes<=cap) {
++        DWORD at=0;
++        uint32_t cores=0;
++        while(bytes-at>=8) {
++            DWORD type,size;
++            memcpy(&type,buf+at,4);
++            memcpy(&size,buf+at+4,4);
++            if(size<8 || size>bytes-at) break;
++            if(type==RelationProcessorCore) ++cores;
++            at+=size;
++        }
++        if(at==bytes) cpu->physical_cores=cores;
++    }
++    free(buf);
++}
++
++static void read_gpus(hardware_info_t *out)
++{
++    static const IID factory_iid={0x770aae78,0xf26f,0x4dba,{0xa8,0x29,0x25,0x3c,0x83,0xd1,0xb3,0x87}};
++    IDXGIFactory1 *factory=NULL;
++    if(FAILED(CreateDXGIFactory1(&factory_iid,(void **)&factory)) || !factory) return;
++    for(UINT n=0;n<256 && out->gpu_count<HW_MAX_GPU;++n) {
++        IDXGIAdapter1 *a=NULL;
++        if(FAILED(IDXGIFactory1_EnumAdapters1(factory,n,&a)) || !a) break;
++        DXGI_ADAPTER_DESC1 desc;
++        if(SUCCEEDED(IDXGIAdapter1_GetDesc1(a,&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) {
++            hw_gpu_t *gpu=&out->gpus[out->gpu_count++];
++            snprintf(gpu->sample_id,sizeof(gpu->sample_id),"%08x_%08x",
++                     (unsigned)(uint32_t)desc.AdapterLuid.HighPart,(unsigned)(uint32_t)desc.AdapterLuid.LowPart);
++            const char *vendor=hw_gpu_vendor(desc.VendorId);
++            hw_text(gpu->vendor,vendor,strlen(vendor));
++            char raw[512]={0};
++            desc.Description[127]=0;
++            if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,desc.Description,-1,raw,sizeof(raw),NULL,NULL)) {
++                size_t used=strlen(raw);
++                if(used>=HW_NAME) {
++                    used=HW_NAME-1;
++                    while(used && ((unsigned char)raw[used]&0xc0u)==0x80u) --used;
++                }
++                hw_text(gpu->model,raw,used);
++            }
++            gpu->vram_known=true;
++            gpu->dedicated_vram_bytes=(uint64_t)desc.DedicatedVideoMemory;
++        }
++        IDXGIAdapter1_Release(a);
++    }
++    IDXGIFactory1_Release(factory);
++}
++
++static void read_dimms(hardware_info_t *out)
++{
++    const DWORD provider=0x52534d42u; /* 'RSMB' */
++    const UINT cap=GetSystemFirmwareTable(provider,0,NULL,0);
++    if(cap<8 || cap>2u*1024u*1024u) return;
++    uint8_t *raw=malloc(cap);
++    if(!raw) return;
++    UINT got=GetSystemFirmwareTable(provider,0,raw,cap);
++    if(got>=8 && got<=cap) {
++        uint32_t len=(uint32_t)raw[4] | (uint32_t)raw[5]<<8 | (uint32_t)raw[6]<<16 | (uint32_t)raw[7]<<24;
++        if(len<=got-8) hw_parse_smbios_memory(out,raw+8,len);
++    }
++    free(raw);
++}
++
++void hardware_info_read(hardware_info_t *out)
++{
++    if(!out) return;
++    memset(out,0,sizeof(*out));
++    read_cpu(&out->cpu);
++    read_gpus(out);
++    read_dimms(out);
++}
+diff --git a/native/legacy/os_info.c b/native/legacy/os_info.c
+new file mode 100644
+index 0000000..aab7a4c
+--- /dev/null
++++ b/native/legacy/os_info.c
+@@ -0,0 +1,76 @@
++#include "os_info.h"
++
++#include <stdbool.h>
++#include <string.h>
++#include <sys/utsname.h>
++
++static bool decode_value(char *out, size_t capacity, const char *value)
++{
++    const char quote = *value == '"' || *value == '\'' ? *value++ : '\0';
++    size_t length = 0;
++    bool closed = quote == '\0';
++
++    while (*value != '\0') {
++        if (quote && *value == quote) {
++            closed = true;
++            ++value;
++            break;
++        }
++        if (*value == '\\' && quote != '\'' && value[1] != '\0' &&
++            (quote == '\0' || strchr("\\\"$`", value[1]) != NULL)) {
++            ++value;
++        }
++        if (length + 1 >= capacity) return false;
++        if ((unsigned char)*value < 0x20U) return false;
++        out[length++] = *value++;
++    }
++
++    if (quote && value[strspn(value, " \t")] != '\0') return false;
++    if (!closed || length == 0) return false;
++    out[length] = '\0';
++    return true;
++}
++
++void os_release_display_name(FILE *release, char *out, size_t capacity)
++{
++    char pretty[192] = "";
++    char name[192] = "";
++    char line[768];
++
++    while (release && fgets(line, sizeof line, release)) {
++        if (strchr(line, '\n') == NULL && !feof(release)) {
++            int c;
++            while ((c = fgetc(release)) != EOF && c != '\n') {}
++            continue;
++        }
++        line[strcspn(line, "\r\n")] = '\0';
++        char decoded[192];
++        const char pretty_key[] = "PRETTY_NAME=";
++        const char name_key[] = "NAME=";
++        if (strncmp(line, pretty_key, sizeof pretty_key - 1) == 0 &&
++            decode_value(decoded, sizeof decoded, line + sizeof pretty_key - 1)) {
++            snprintf(pretty, sizeof pretty, "%s", decoded);
++        } else if (strncmp(line, name_key, sizeof name_key - 1) == 0 &&
++                   decode_value(decoded, sizeof decoded, line + sizeof name_key - 1)) {
++            snprintf(name, sizeof name, "%s", decoded);
++        }
++    }
++    if (capacity) snprintf(out, capacity, "%s", pretty[0] ? pretty : name[0] ? name : "Linux");
++}
++
++void os_info_read(os_info_t *info)
++{
++    FILE *release = fopen("/etc/os-release", "r");
++    if (!release) release = fopen("/usr/lib/os-release", "r");
++    os_release_display_name(release, info->distribution, sizeof info->distribution);
++    if (release) fclose(release);
++
++    struct utsname kernel;
++    if (uname(&kernel) == 0) {
++        snprintf(info->kernel, sizeof info->kernel, "%s", kernel.release);
++        snprintf(info->architecture, sizeof info->architecture, "%s", kernel.machine);
++    } else {
++        snprintf(info->kernel, sizeof info->kernel, "%s", "Unavailable");
++        snprintf(info->architecture, sizeof info->architecture, "%s", "Unavailable");
++    }
++}
+diff --git a/native/legacy/os_info.h b/native/legacy/os_info.h
+new file mode 100644
+index 0000000..8925bc5
+--- /dev/null
++++ b/native/legacy/os_info.h
+@@ -0,0 +1,19 @@
++#ifndef HELLO_OS_INFO_H
++#define HELLO_OS_INFO_H
++
++#include <stddef.h>
++#include <stdio.h>
++
++typedef struct {
++    char distribution[192];
++    char kernel[128];
++    char architecture[96];
++} os_info_t;
++
++/* Exported for fixture tests. Reads the stream without spawning a shell. */
++#ifdef __linux__
++void os_release_display_name(FILE *release, char *out, size_t capacity);
++#endif
++void os_info_read(os_info_t *info);
++
++#endif
+diff --git a/native/legacy/os_info_windows.c b/native/legacy/os_info_windows.c
+new file mode 100644
+index 0000000..8c56fc3
+--- /dev/null
++++ b/native/legacy/os_info_windows.c
+@@ -0,0 +1,46 @@
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++#include <stdio.h>
++
++#include "os_info.h"
++#include "windows_version.h"
++
++static const char *machine_name(WORD architecture)
++{
++    switch (architecture) {
++    case PROCESSOR_ARCHITECTURE_AMD64: return "x86_64";
++    case PROCESSOR_ARCHITECTURE_INTEL: return "x86";
++    case PROCESSOR_ARCHITECTURE_ARM64: return "ARM64";
++    case PROCESSOR_ARCHITECTURE_ARM: return "ARM";
++    default: return "Unavailable";
++    }
++}
++
++void os_info_read(os_info_t *info)
++{
++    SYSTEM_INFO system;
++    GetNativeSystemInfo(&system);
++    snprintf(info->architecture, sizeof info->architecture, "%s",
++             machine_name(system.wProcessorArchitecture));
++
++    /* resources/windows.manifest declares Windows 10/11 compatibility. */
++    OSVERSIONINFOEXW version = {0};
++    version.dwOSVersionInfoSize = sizeof version;
++#ifdef _MSC_VER
++#pragma warning(push)
++#pragma warning(disable: 4996)
++#endif
++    const BOOL have_version = GetVersionExW((OSVERSIONINFOW *)&version);
++#ifdef _MSC_VER
++#pragma warning(pop)
++#endif
++    if (have_version) {
++        windows_version_format(version.dwMajorVersion, version.dwMinorVersion,
++                               version.dwBuildNumber, version.wProductType == VER_NT_WORKSTATION,
++                               info->distribution, sizeof info->distribution,
++                               info->kernel, sizeof info->kernel);
++    } else {
++        snprintf(info->distribution, sizeof info->distribution, "%s", "Microsoft Windows");
++        snprintf(info->kernel, sizeof info->kernel, "%s", "Unavailable");
++    }
++}
+diff --git a/native/legacy/system_usage.c b/native/legacy/system_usage.c
+new file mode 100644
+index 0000000..c4e0124
+--- /dev/null
++++ b/native/legacy/system_usage.c
+@@ -0,0 +1,53 @@
++#include "system_usage.h"
++
++#include <stdio.h>
++
++#define KIB UINT64_C(1024)
++#define MIB (KIB * KIB)
++#define GIB (MIB * KIB)
++#define TIB (GIB * KIB)
++
++static unsigned int usage_percent(uint64_t used, uint64_t total)
++{
++    if (!total) return 0;
++    if (used >= total) return 100;
++    return (unsigned int)(100.0 * (double)used / (double)total + 0.5);
++}
++
++bool usage_cpu_percent(cpu_ticks_t before, cpu_ticks_t after, unsigned int *percent)
++{
++    if (!before.valid || !after.valid || after.total <= before.total ||
++        after.idle < before.idle || after.idle > after.total || before.idle > before.total) {
++        return false;
++    }
++    const uint64_t elapsed = after.total - before.total;
++    const uint64_t idle = after.idle - before.idle;
++    if (idle > elapsed) return false;
++    *percent = usage_percent(elapsed - idle, elapsed);
++    return true;
++}
++
++capacity_t usage_capacity(uint64_t total, uint64_t free_space)
++{
++    if (!total || free_space > total) return (capacity_t){0};
++    return (capacity_t){.used = total - free_space, .total = total, .valid = true};
++}
++
++unsigned int usage_capacity_percent(capacity_t capacity)
++{
++    return capacity.valid ? usage_percent(capacity.used, capacity.total) : 0;
++}
++
++void usage_format_capacity(capacity_t capacity, char *out, size_t size)
++{
++    if (!capacity.valid) {
++        snprintf(out, size, "%s", "Unavailable");
++        return;
++    }
++    const char *suffix = capacity.total >= TIB ? "TiB" : capacity.total >= GIB ? "GiB" :
++                         capacity.total >= MIB ? "MiB" : capacity.total >= KIB ? "KiB" : "B";
++    const double divisor = capacity.total >= TIB ? (double)TIB : capacity.total >= GIB ? (double)GIB :
++                           capacity.total >= MIB ? (double)MIB : capacity.total >= KIB ? (double)KIB : 1.0;
++    snprintf(out, size, "%.1f / %.1f %s  (%u%%)", (double)capacity.used / divisor,
++             (double)capacity.total / divisor, suffix, usage_capacity_percent(capacity));
++}
+diff --git a/native/legacy/system_usage.h b/native/legacy/system_usage.h
+new file mode 100644
+index 0000000..37541cf
+--- /dev/null
++++ b/native/legacy/system_usage.h
+@@ -0,0 +1,32 @@
++#ifndef HELLO_SYSTEM_USAGE_H
++#define HELLO_SYSTEM_USAGE_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++typedef struct {
++    uint64_t total;
++    uint64_t idle;
++    bool valid;
++} cpu_ticks_t;
++
++typedef struct {
++    uint64_t used;
++    uint64_t total;
++    bool valid;
++} capacity_t;
++
++typedef struct {
++    cpu_ticks_t cpu;
++    capacity_t memory;
++    capacity_t storage;
++} system_usage_t;
++
++void system_usage_read(system_usage_t *sample);
++bool usage_cpu_percent(cpu_ticks_t before, cpu_ticks_t after, unsigned int *percent);
++capacity_t usage_capacity(uint64_t total, uint64_t free_space);
++unsigned int usage_capacity_percent(capacity_t capacity);
++void usage_format_capacity(capacity_t capacity, char *out, size_t size);
++
++#endif
+diff --git a/native/legacy/system_usage_linux.c b/native/legacy/system_usage_linux.c
+new file mode 100644
+index 0000000..94eb122
+--- /dev/null
++++ b/native/legacy/system_usage_linux.c
+@@ -0,0 +1,73 @@
++#include "system_usage.h"
++
++#include <inttypes.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/statvfs.h>
++
++static cpu_ticks_t read_cpu(void)
++{
++    FILE *stream = fopen("/proc/stat", "r");
++    if (!stream) return (cpu_ticks_t){0};
++    char line[512];
++    uint64_t tick[8] = {0};
++    char cpu[8];
++    int count = 0;
++    if (fgets(line, sizeof line, stream)) {
++        count = sscanf(line, "%7s %" SCNu64 " %" SCNu64 " %" SCNu64 " %" SCNu64
++                       " %" SCNu64 " %" SCNu64 " %" SCNu64 " %" SCNu64,
++                       cpu, &tick[0], &tick[1], &tick[2], &tick[3],
++                       &tick[4], &tick[5], &tick[6], &tick[7]);
++    }
++    fclose(stream);
++    if (count < 5 || strcmp(cpu, "cpu") != 0) return (cpu_ticks_t){0};
++
++    uint64_t total = 0;
++    for (size_t i = 0; i < 8; ++i) {
++        if (UINT64_MAX - total < tick[i]) return (cpu_ticks_t){0};
++        total += tick[i];
++    }
++    /* user/nice already include guest time. Treat iowait as non-busy. */
++    return (cpu_ticks_t){.total = total, .idle = tick[3] + tick[4], .valid = true};
++}
++
++static capacity_t read_memory(void)
++{
++    FILE *stream = fopen("/proc/meminfo", "r");
++    if (!stream) return (capacity_t){0};
++    char line[256];
++    uint64_t total = 0, available = 0;
++    bool have_available = false;
++    while (fgets(line, sizeof line, stream)) {
++        char field[32], unit[8];
++        uint64_t n;
++        if (sscanf(line, "%31[^:]: %" SCNu64 " %7s", field, &n, unit) != 3 ||
++            strcmp(unit, "kB") != 0 || n > UINT64_MAX / 1024) continue;
++        if (strcmp(field, "MemTotal") == 0) total = n * 1024;
++        if (strcmp(field, "MemAvailable") == 0) {
++            available = n * 1024;
++            have_available = true;
++        }
++        if (total && have_available) break;
++    }
++    fclose(stream);
++    return have_available ? usage_capacity(total, available) : (capacity_t){0};
++}
++
++static capacity_t read_storage(void)
++{
++    struct statvfs fs;
++    if (statvfs("/", &fs) != 0) return (capacity_t){0};
++    const uint64_t block_size = fs.f_frsize ? fs.f_frsize : fs.f_bsize;
++    if (!block_size || fs.f_blocks > UINT64_MAX / block_size || fs.f_bfree > fs.f_blocks) {
++        return (capacity_t){0};
++    }
++    return usage_capacity((uint64_t)fs.f_blocks * block_size, (uint64_t)fs.f_bfree * block_size);
++}
++
++void system_usage_read(system_usage_t *sample)
++{
++    sample->cpu = read_cpu();
++    sample->memory = read_memory();
++    sample->storage = read_storage();
++}
+diff --git a/native/legacy/system_usage_windows.c b/native/legacy/system_usage_windows.c
+new file mode 100644
+index 0000000..b0b03d6
+--- /dev/null
++++ b/native/legacy/system_usage_windows.c
+@@ -0,0 +1,50 @@
++#define WIN32_LEAN_AND_MEAN
++#include <windows.h>
++
++#include "system_usage.h"
++
++static uint64_t filetime_ticks(FILETIME time)
++{
++    return ((uint64_t)time.dwHighDateTime << 32) | time.dwLowDateTime;
++}
++
++static cpu_ticks_t read_cpu(void)
++{
++    FILETIME idle, kernel, user;
++    if (!GetSystemTimes(&idle, &kernel, &user)) return (cpu_ticks_t){0};
++    const uint64_t kernel_ticks = filetime_ticks(kernel);
++    const uint64_t user_ticks = filetime_ticks(user);
++    if (UINT64_MAX - kernel_ticks < user_ticks) return (cpu_ticks_t){0};
++    /* GetSystemTimes includes idle time in kernel time. */
++    return (cpu_ticks_t){
++        .total = kernel_ticks + user_ticks, .idle = filetime_ticks(idle), .valid = true,
++    };
++}
++
++static capacity_t read_memory(void)
++{
++    MEMORYSTATUSEX memory = {0};
++    memory.dwLength = sizeof memory;
++    if (!GlobalMemoryStatusEx(&memory)) return (capacity_t){0};
++    return usage_capacity(memory.ullTotalPhys, memory.ullAvailPhys);
++}
++
++static capacity_t read_storage(void)
++{
++    WCHAR windows_dir[MAX_PATH + 1];
++    const UINT n = GetWindowsDirectoryW(windows_dir, (UINT)(sizeof windows_dir / sizeof windows_dir[0]));
++    if (n == 0 || n >= sizeof windows_dir / sizeof windows_dir[0]) return (capacity_t){0};
++
++    ULARGE_INTEGER free_for_user, total_for_user;
++    if (!GetDiskFreeSpaceExW(windows_dir, &free_for_user, &total_for_user, NULL)) {
++        return (capacity_t){0};
++    }
++    return usage_capacity(total_for_user.QuadPart, free_for_user.QuadPart);
++}
++
++void system_usage_read(system_usage_t *sample)
++{
++    sample->cpu = read_cpu();
++    sample->memory = read_memory();
++    sample->storage = read_storage();
++}
+diff --git a/native/legacy/windows_version.c b/native/legacy/windows_version.c
+new file mode 100644
+index 0000000..34e0be6
+--- /dev/null
++++ b/native/legacy/windows_version.c
+@@ -0,0 +1,17 @@
++#include "windows_version.h"
++
++#include <stdio.h>
++
++void windows_version_format(unsigned long major, unsigned long minor, unsigned long build,
++                            bool workstation, char *name, size_t name_size,
++                            char *version, size_t version_size)
++{
++    const char *product = "Microsoft Windows";
++    if (!workstation) {
++        product = "Microsoft Windows Server";
++    } else if (major == 10 && minor == 0) {
++        product = build >= 22000UL ? "Microsoft Windows 11" : "Microsoft Windows 10";
++    }
++    snprintf(name, name_size, "%s", product);
++    snprintf(version, version_size, "%lu.%lu (Build %lu)", major, minor, build);
++}
+diff --git a/native/legacy/windows_version.h b/native/legacy/windows_version.h
+new file mode 100644
+index 0000000..f7b581a
+--- /dev/null
++++ b/native/legacy/windows_version.h
+@@ -0,0 +1,11 @@
++#ifndef HELLO_WINDOWS_VERSION_H
++#define HELLO_WINDOWS_VERSION_H
++
++#include <stdbool.h>
++#include <stddef.h>
++
++void windows_version_format(unsigned long major, unsigned long minor, unsigned long build,
++                            bool workstation, char *name, size_t name_size,
++                            char *version, size_t version_size);
++
++#endif
+diff --git a/package-lock.json b/package-lock.json
+new file mode 100644
+index 0000000..c7c0c4a
+--- /dev/null
++++ b/package-lock.json
+@@ -0,0 +1,1721 @@
++{
++  "name": "electron-system-monitor",
++  "version": "0.1.0",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "electron-system-monitor",
++      "version": "0.1.0",
++      "dependencies": {
++        "vue": "3.5.47"
++      },
++      "devDependencies": {
++        "@types/node": "24.19.5",
++        "@vitejs/plugin-vue": "6.1.1",
++        "electron": "45.7.0",
++        "typescript": "5.9.3",
++        "vite": "7.3.8",
++        "vue-tsc": "3.4.2"
++      },
++      "engines": {
++        "node": ">=22.12"
++      }
++    },
++    "node_modules/@babel/helper-string-parser": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helper-string-parser/-/helper-string-parser-7.29.20.tgz",
++      "integrity": "sha512-sPRQqeKNPZPktD7DhGmytVyH0Ay2SSAMww5db18ElaHSYjeQAJU6sDteBQSNRK9lJyOMPReVD5AzsFDAE2vhew==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/helper-validator-identifier": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/helper-validator-identifier/-/helper-validator-identifier-7.29.20.tgz",
++      "integrity": "sha512-k1kpe/n+l8pQW3pgxjRZQbnesfk1DSQpVV7pQ98VEe0EtK4LD79cFg576z6epzA/5WsKv5Gm866TD2tkH2+kvA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@babel/parser": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/parser/-/parser-7.29.20.tgz",
++      "integrity": "sha512-hp/uLQa2Si2A8J2gOh0q6rWHuJq3krhqPS9NiTUKj4VNZrnvNd+Dicy+Ot0uJTVKc63XLZnny0Rg9KdUZLvHKQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/types": "^7.29.20"
++      },
++      "bin": {
++        "parser": "bin/babel-parser.js"
++      },
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/@babel/types": {
++      "version": "7.29.20",
++      "resolved": "https://registry.npmjs.org/@babel/types/-/types-7.29.20.tgz",
++      "integrity": "sha512-Ba/6lOf3owPUZdMZL2e28M8VRCJ9MTC8Kni0sIdTAneihvp+frPRIuVDBMktmpx2Wpk74ZH7OYQ+SZq+KN58Kg==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/helper-string-parser": "^7.29.20",
++        "@babel/helper-validator-identifier": "^7.29.20"
++      },
++      "engines": {
++        "node": ">=6.9.0"
++      }
++    },
++    "node_modules/@electron-internal/extract-zip": {
++      "version": "1.0.11",
++      "resolved": "https://registry.npmjs.org/@electron-internal/extract-zip/-/extract-zip-1.0.11.tgz",
++      "integrity": "sha512-CJnEAEpghOV29cBCQCLUptZOwW4ttzFuSvGsRHwSbbSb03C/mo5crmt8Q3dpS1AC2L/KtYS3I1R+DSAHaUzZjA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=22.12.0"
++      }
++    },
++    "node_modules/@electron/get": {
++      "version": "5.1.0",
++      "resolved": "https://registry.npmjs.org/@electron/get/-/get-5.1.0.tgz",
++      "integrity": "sha512-3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "debug": "^4.1.1",
++        "env-paths": "^3.0.0",
++        "graceful-fs": "^4.2.11",
++        "progress": "^2.0.3",
++        "semver": "^7.6.3",
++        "sumchecker": "^3.0.1"
++      },
++      "engines": {
++        "node": ">=22.12.0"
++      },
++      "optionalDependencies": {
++        "undici": "^7.24.4"
++      }
++    },
++    "node_modules/@esbuild/aix-ppc64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz",
++      "integrity": "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "aix"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.28.2.tgz",
++      "integrity": "sha512-kXXoiPVVGQcnIYGOeaovwOURpniDBpSq4A03qkQ+BMQqtGG6HYap3xne9C1O1yo4TR3qxlCX5IqqmX6fFo2Lqg==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.28.2.tgz",
++      "integrity": "sha512-5YfKeeI8qWfBZIX+u2xZC3Zlb3Os/gLS2sbEKM+I4ZOcsWmHS2WLysCcQZDAFRslDUU5Oiq44gf6PYN1vGwG5A==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.2.tgz",
++      "integrity": "sha512-O387ite7SzUyCcy3JQX4P4bLtEA7bLLkx+esve5JHnyYfNTxcVpXZo9jhdB0lTKN44gztELTdU7nS8Nr16Fs1Q==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz",
++      "integrity": "sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.28.2.tgz",
++      "integrity": "sha512-uq6suIWYP37qzGddBKPw5QEQPi6HiLGsO7UmkpfyaYNQ3D+rN6w6WfwH+nuqcGXWvawGwxOEroO4YGnFh95azw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-n+I0BTSRIoy+d6RPKnEVwql5UwBJolytvY4mAOIEJorKlqgPII8ix6slVVrfZ5Tnj7glIZvloylbB/EJPMWEXw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.2.tgz",
++      "integrity": "sha512-78XJTJkvPs0kz2w61301PJjXl4g7q3JqiYMZ/M/yVI73EHBrCRTgkhu9oqG7vPqq+a/yadEW8aD+agKlk5xrmg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.28.2.tgz",
++      "integrity": "sha512-XlDnu2q5yoqems+xay6wSAcg9DDD7K9RLKZEBOMZm3ckNpJBvOX20tSfby8KfrrhINDyv9V2YVZKY/SpoGJI8w==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.2.tgz",
++      "integrity": "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ia32": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.2.tgz",
++      "integrity": "sha512-CYbnj78HsIeA+DhgUKgFCfvNsTHFhMMrinUrMZpDXJXKN8T3XViTZ/+wtHeVxEWY8ewSzTFN+nRmSwO2tZaLUQ==",
++      "cpu": [
++        "ia32"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-loong64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.28.2.tgz",
++      "integrity": "sha512-buwkd8nsph4R+ajRvw0qM5Hja/TXQow3ptzWO2EbG/cqcIkHloRrdlBtQlshyYGTNFvfkfJ5tpPLVkY4DtsPfQ==",
++      "cpu": [
++        "loong64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-mips64el": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.28.2.tgz",
++      "integrity": "sha512-ZVykbDyk7519VwiNb9Lcj9m8XM6v5V9uKPvrEMkkEedVewf+0itkhahp4HDpgERXhwLRpWFypsGbG/J8s0QjJA==",
++      "cpu": [
++        "mips64el"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ppc64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.2.tgz",
++      "integrity": "sha512-CAXl+Dtd9UUuJd8pKKdwh6MLm3MUMiqMPmhZ3tTSXPqfyQ3vDl6R5hZdZ/kYojK4ofXtdfSv1tFq8XzWx3heNQ==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-riscv64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.28.2.tgz",
++      "integrity": "sha512-GeXCej4IQtU1B+QlDV8W/RRvbzI3O/Stss+/bCXv4lZls5WGRtu2a+3JkA3i4qIUlMXpcHebWpF8AkJhATowuA==",
++      "cpu": [
++        "riscv64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-s390x": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.2.tgz",
++      "integrity": "sha512-3H1weTYZPxt/WOhByszQZybS9w5lKzUn1FDMsgEChbHWQwHYQQRfBxgCcZvPhjHfKyJjIievvMmEUawJrdY9Dg==",
++      "cpu": [
++        "s390x"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz",
++      "integrity": "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-sSATRjPeDBg3pdgHoQfoYBob11Kk1FGa9lui5RIHZCoCkJa9QKlvl3/vKz2usCmYYjs7ymJR/2Nnsqe+Hjt5nw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.2.tgz",
++      "integrity": "sha512-lqnzCV+mM0gIADaKihiCg6ifgfU2L3h5E33rNQBN1Y4MaVGnzryzmvvf7UHxprpQdE8hpqLolJ9Rl+SkIRDpyw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-AL2qJILH7lNjrDmCQDvdxMfAUIv8KMNZOvrwAQ8i8//ntL9FflhOyMJ8OZSMBb8/AWXe3/5v5S20y3zCoZWKoQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.28.2.tgz",
++      "integrity": "sha512-QtiuPytchRyC4rwUKhexJdQKvDuZ6hWloi3igqPQNUJCS1/v9EiO3UTOXR6A3FoMo4fnAKbWJdqaIwhOzh8qEw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openharmony-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.2.tgz",
++      "integrity": "sha512-WkhYDmpTjLvGlScA1rwjRUmhl4k8oXR3cIbtqWmELgU/dFeHHlEllxDvdWcNJV9rbzCexB5vz8gtNewWLgCT7Q==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/sunos-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.2.tgz",
++      "integrity": "sha512-GPMSkTOtMnv2U2F8gxe4Io6qmVs+YKyp832Etqqxr0hFngmXQ3rzwytelm3GIn7T4VviRUlf3sOgBOiTdvaf7g==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "sunos"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.28.2.tgz",
++      "integrity": "sha512-PIhhEkE9uPBleRBrQEJpUn7MBnibZzbGzYWPmY3x+YoVg/95zbjB4CxPPOQ8l5tYYM4mMaCthF8/1DIfBQQyWQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-ia32": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.28.2.tgz",
++      "integrity": "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA==",
++      "cpu": [
++        "ia32"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz",
++      "integrity": "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@jridgewell/sourcemap-codec": {
++      "version": "1.6.0",
++      "resolved": "https://registry.npmjs.org/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz",
++      "integrity": "sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==",
++      "license": "MIT"
++    },
++    "node_modules/@rolldown/pluginutils": {
++      "version": "1.1.2",
++      "resolved": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz",
++      "integrity": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/@rollup/rollup-android-arm-eabi": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm-eabi/-/rollup-android-arm-eabi-4.71.1.tgz",
++      "integrity": "sha512-fjrqCsxCK3mDnavo+hryrEbNpQFq2OzxPdYRPbJMnZ6462VKyv2Y+z8fWh/CZq+ET/vFmluDCRn8qkxt3ZpPUQ==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-android-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-arm64/-/rollup-android-arm64-4.71.1.tgz",
++      "integrity": "sha512-iKhyIycmVFTY0brmT7Ht/LzO4yUQQdKowWI7CXpjGXX4RmD7NpifO158LbEneDuOKVnjXCxbBahuNV/CG+oAdg==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-android-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-android-x64/-/rollup-android-x64-4.71.1.tgz",
++      "integrity": "sha512-73+KsBIRg5Q7C8G88LV4kyj5ZNKBa7iUim2/GwcsH3rCUIlDQSORU9DfPvjx2NZhVB1fQBoTxrVOUigS3jcjiQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ]
++    },
++    "node_modules/@rollup/rollup-darwin-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-arm64/-/rollup-darwin-arm64-4.71.1.tgz",
++      "integrity": "sha512-FHyAoBKingANmbD/b0Wjq9MxK4oy3x2j/0ewMthgyG06A44gb7h+BZIVw34hmSvlJdmjxYUWgHfqYSSzw6fqRQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ]
++    },
++    "node_modules/@rollup/rollup-darwin-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-darwin-x64/-/rollup-darwin-x64-4.71.1.tgz",
++      "integrity": "sha512-wliuy7lnWh/x108qibnsa/5uRLKSFUhglV9AKMl8yHCzTpINbj95QjfJXSzsWhrTQQj8mA82lBRukQazRxv3mA==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ]
++    },
++    "node_modules/@rollup/rollup-freebsd-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-arm64/-/rollup-freebsd-arm64-4.71.1.tgz",
++      "integrity": "sha512-/xJZcBAzP+H60LJ4OjZDvsGUoPsDvGgLsabetXTxyiE7uyPSFEM58A0wCQVIWCBL3093xqQ3WQ+m0tVl4PvdrA==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-freebsd-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-freebsd-x64/-/rollup-freebsd-x64-4.71.1.tgz",
++      "integrity": "sha512-NteDe2ZJQTNr9zGYnHn/RleLshjjlMp0/aaz9T7PTAl3KnDRx42iSXWqRZrDwJds05y9W3XnaqDii8sox/GAVQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm-gnueabihf": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-gnueabihf/-/rollup-linux-arm-gnueabihf-4.71.1.tgz",
++      "integrity": "sha512-b3Ac6ceH7MONNLygO0hFACEfm+t4hfquu3Qo9i+Bq34l0Gg1zffBdcut639wx4UhISLnzr+wAN3BmmsWSJcYXw==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm-musleabihf": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm-musleabihf/-/rollup-linux-arm-musleabihf-4.71.1.tgz",
++      "integrity": "sha512-ehe7bdOI3lF+t0A1MBfKmfJeB1MsA/+iu7NIGwijFRxfXHD018sfnpTSczhlejfeD5gor40jmgxveBdoaXxL4w==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-gnu/-/rollup-linux-arm64-gnu-4.71.1.tgz",
++      "integrity": "sha512-6Iwen4xKerrzWHUwwyxIERx8YiPce3KXD0buLNrhyx+ErEFBXS7B/c3sMA5q6C2LBy+Qh3G7SgN7wbWgN5QiOQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-arm64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-arm64-musl/-/rollup-linux-arm64-musl-4.71.1.tgz",
++      "integrity": "sha512-NA+pAfbiFwYlME7qE/BHKWht7/y3wCxpkwSmiJ5OW2+Ofux2hY0smWbSye42Dby8CggXHIDzghUfcI3cvjtSbg==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-loong64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-gnu/-/rollup-linux-loong64-gnu-4.71.1.tgz",
++      "integrity": "sha512-uJxkfNn9TprNzxdvn1E/0oaYzpAkeu9EfIGK6wsAiZj13Xc0neV3/pyBfGkXfF/Ay+le7qBjfhSMVk/V15X9Xw==",
++      "cpu": [
++        "loong64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-loong64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-loong64-musl/-/rollup-linux-loong64-musl-4.71.1.tgz",
++      "integrity": "sha512-Tzs+MKtKCwKcHLw1Sd3iRJxK3Lb2dqjbkhA2BPvTjph/UvRBhUwqOjo3hzLxT7j2gh87f1G72JGP0kD6x4KH6w==",
++      "cpu": [
++        "loong64"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-ppc64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-gnu/-/rollup-linux-ppc64-gnu-4.71.1.tgz",
++      "integrity": "sha512-b8RrQWKF917qd6tiViqEiIJcEEKHKEoHhaErAwgCdyifYRmAZLG/FWyYGyTas0h6Q1lrU1OuSXqQLL1AzY544g==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-ppc64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-ppc64-musl/-/rollup-linux-ppc64-musl-4.71.1.tgz",
++      "integrity": "sha512-VVndaQZhb1ZSOuh/GeHqyRVJJ+ThYkLfY+drKgOuN6cMo1HTBcbLp5o5QiOXcIA87OpcHqqSLJjhOwKXaDSPVw==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-riscv64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-gnu/-/rollup-linux-riscv64-gnu-4.71.1.tgz",
++      "integrity": "sha512-LehnrnI6x2L3afZPZltECU5TBDLR8SDqJ9HcgC2C9dsdDUZsaQUhcMiihSt0c13NLSmhStgA7ENT/jn1nMG8Kw==",
++      "cpu": [
++        "riscv64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-riscv64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-riscv64-musl/-/rollup-linux-riscv64-musl-4.71.1.tgz",
++      "integrity": "sha512-20fj2AMKQkY20lD4aS12UndiHHAoruJLRPzeGWAOjXWC7OAMNpXkC3Q1bX9vc2KaoHY7z9URHY0lahp5PEGBTg==",
++      "cpu": [
++        "riscv64"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-s390x-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-s390x-gnu/-/rollup-linux-s390x-gnu-4.71.1.tgz",
++      "integrity": "sha512-HyuWTKxamkXkIsl3tubGd+lrxr3popiJ3v96hYBCHLPTbwGymjVD4d/TC5I6K61R9nxX74L92heFu0lub0s6uA==",
++      "cpu": [
++        "s390x"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-x64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-gnu/-/rollup-linux-x64-gnu-4.71.1.tgz",
++      "integrity": "sha512-fY3Xg/5OXMbBVGsVkXfHE5qrVeKOFX02+VXhrU0mYXO2583c4cXYaXYpFLuhNFmuXt2xjff074Vwptb3SrojVg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "libc": [
++        "glibc"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-linux-x64-musl": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-linux-x64-musl/-/rollup-linux-x64-musl-4.71.1.tgz",
++      "integrity": "sha512-XnU6zgMUGg/Wz17ByU7nvBv2ZZ+ckf4dbjlNHf6VoQGOq/B3/w27KOCE9tAHNdnmV79YnfNpxQc1f8bq34k3Ow==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "libc": [
++        "musl"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ]
++    },
++    "node_modules/@rollup/rollup-openbsd-x64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-openbsd-x64/-/rollup-openbsd-x64-4.71.1.tgz",
++      "integrity": "sha512-zXNu7ZFZpjvGblDH2urAm9Ued6wgY7lULgJ6iQQXljIuT96MkR7aouORtKhq873VWoNwzEMfIA3l2aD9fKSJPQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ]
++    },
++    "node_modules/@rollup/rollup-openharmony-arm64": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-openharmony-arm64/-/rollup-openharmony-arm64-4.71.1.tgz",
++      "integrity": "sha512-qOCv9tnXy1SMLkojF1h4hLTZB02CorS3mKzN+a7/q5g7iqZBdVTXzlDk/6yPzvJdaMmamRGLnc+O5kx9ulmcPQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-arm64-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-arm64-msvc/-/rollup-win32-arm64-msvc-4.71.1.tgz",
++      "integrity": "sha512-VDXSfAHbFtFCVAUSxktlj5fjQEjoEfyp4+waR1t/AGV71hJrm/EFT2q2GwExhS7MZ7nFljMPZnld/WBTKBXePQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-ia32-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-ia32-msvc/-/rollup-win32-ia32-msvc-4.71.1.tgz",
++      "integrity": "sha512-auU34+gvKT+xKM3Z82q3wpBgQwVsD+XGKt7A66tuLZ126vcmrEDHEKK8ml3OOTGai9bnuqcg8z2jngv9e9nSHw==",
++      "cpu": [
++        "ia32"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-x64-gnu": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-gnu/-/rollup-win32-x64-gnu-4.71.1.tgz",
++      "integrity": "sha512-1/uH2o6WnCEvlNDy58H1bxR6MCFECfBxKPTenBgnVoG5EhC15xjsRYiDri+lnZXdxLMNJ2pSEDH85tML5S9WAA==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@rollup/rollup-win32-x64-msvc": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/@rollup/rollup-win32-x64-msvc/-/rollup-win32-x64-msvc-4.71.1.tgz",
++      "integrity": "sha512-YYcodNoko0rmfbnCZIy5m9TXIHNy1c5AxtQBANLZqvUQCVY5EmV4rZNQes15IIk/xJg9ISV0FVie4IzdWTOe8Q==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ]
++    },
++    "node_modules/@types/estree": {
++      "version": "1.0.11",
++      "resolved": "https://registry.npmjs.org/@types/estree/-/estree-1.0.11.tgz",
++      "integrity": "sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/@types/node": {
++      "version": "24.19.5",
++      "resolved": "https://registry.npmjs.org/@types/node/-/node-24.19.5.tgz",
++      "integrity": "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "undici-types": ">=7.24.0 <7.24.7"
++      }
++    },
++    "node_modules/@vitejs/plugin-vue": {
++      "version": "6.1.1",
++      "resolved": "https://registry.npmjs.org/@vitejs/plugin-vue/-/plugin-vue-6.1.1.tgz",
++      "integrity": "sha512-ESHe2nVa454xILK3YHLF0NCbtk6CMib3VdxAcGuyis1P6amD5WtTxkPXrQc6s6NtGzqz/Nf9aNA22wJJA8rK7g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@rolldown/pluginutils": "^1.1.1"
++      },
++      "engines": {
++        "node": "^20.19.0 || >=22.12.0"
++      },
++      "peerDependencies": {
++        "vite": "^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0",
++        "vue": "^3.2.25 || ^3.6.0-rc.15"
++      }
++    },
++    "node_modules/@volar/language-core": {
++      "version": "2.4.33",
++      "resolved": "https://registry.npmjs.org/@volar/language-core/-/language-core-2.4.33.tgz",
++      "integrity": "sha512-L9ca3VBXO/2kmch+W9DZScEPbtRgHMG1bI+ok9an6bRrV3faaLZMO6pv+H65VHkO2DGWXeRMu+06kl6TYrm7DA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@volar/source-map": "2.4.33"
++      }
++    },
++    "node_modules/@volar/language-service": {
++      "version": "2.4.33",
++      "resolved": "https://registry.npmjs.org/@volar/language-service/-/language-service-2.4.33.tgz",
++      "integrity": "sha512-efPlcF4VtcrPtj7XhhnNSF0eXfdowo2Kw/vLMD9Hn71dQzaWi/hNsLQ9vChZyMV7dK74jnL2jU9vtD/vkDslBw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@volar/language-core": "2.4.33",
++        "vscode-languageserver-protocol": "^3.17.5",
++        "vscode-languageserver-textdocument": "^1.0.11",
++        "vscode-uri": "^3.0.8"
++      },
++      "peerDependencies": {
++        "typescript": "<7"
++      },
++      "peerDependenciesMeta": {
++        "typescript": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/@volar/source-map": {
++      "version": "2.4.33",
++      "resolved": "https://registry.npmjs.org/@volar/source-map/-/source-map-2.4.33.tgz",
++      "integrity": "sha512-wyixlrG2LrwZ3SdQSMn5MZV4++j5BjD7Q0gxaHW1I3XBjXfMN5Dvs7vQvaJJu5n6+xFi0ruGyZK5sprlcYzCsw==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/@volar/typescript": {
++      "version": "2.4.33",
++      "resolved": "https://registry.npmjs.org/@volar/typescript/-/typescript-2.4.33.tgz",
++      "integrity": "sha512-SIcmP2yg3JHT5E+D1CfXVbC1yZM0l+Hg+KJKPg11Otlh8rjVwZbB3jqCY38l9hA/HacFkdt/6txLGfnewC+dNw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@volar/language-core": "2.4.33",
++        "@volar/language-service": "2.4.33",
++        "path-browserify": "^1.0.1",
++        "vscode-uri": "^3.0.8"
++      },
++      "peerDependencies": {
++        "typescript": "<7"
++      },
++      "peerDependenciesMeta": {
++        "typescript": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/@vue/compiler-core": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/compiler-core/-/compiler-core-3.5.47.tgz",
++      "integrity": "sha512-xbUKXtPx9xM48gdpGatozxMydqwwCxwa3N3HRH2bsDwlwgwVPPAY5Of7Zjn9tRuf1bQi9IrNEUvfriA7xYALhA==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/parser": "^7.29.12",
++        "@vue/shared": "3.5.47",
++        "entities": "^7.0.1",
++        "estree-walker": "^2.0.2",
++        "source-map-js": "^1.3.0"
++      }
++    },
++    "node_modules/@vue/compiler-dom": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/compiler-dom/-/compiler-dom-3.5.47.tgz",
++      "integrity": "sha512-FSRyMXkIo+qfYNAUFpPipSvXzsbH7uQ2cIcNIk4/kpcSwoy2osIIrVyuPNG1vW6Anvf6kU8Oib+iYs2hBRoikA==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/compiler-core": "3.5.47",
++        "@vue/shared": "3.5.47"
++      }
++    },
++    "node_modules/@vue/compiler-sfc": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/compiler-sfc/-/compiler-sfc-3.5.47.tgz",
++      "integrity": "sha512-T2DRi7JtfgcHcrs8Anx3nR04DXmNvyQ63H6zAWCgKSybqZJFlH+U1A6tMwapFrxJLZC7fklLDP8C9BxIuLnHLQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@babel/parser": "^7.29.12",
++        "@vue/compiler-core": "3.5.47",
++        "@vue/compiler-dom": "3.5.47",
++        "@vue/compiler-ssr": "3.5.47",
++        "@vue/shared": "3.5.47",
++        "estree-walker": "^2.0.2",
++        "magic-string": "^0.30.21",
++        "postcss": "^8.5.32",
++        "source-map-js": "^1.3.0"
++      }
++    },
++    "node_modules/@vue/compiler-ssr": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/compiler-ssr/-/compiler-ssr-3.5.47.tgz",
++      "integrity": "sha512-7Ck+2eIkftCCw/07GaGJhPoH5UB2GLmP4XQz5BjyVyuL0CEKw0WQvLVb0iTdhMsSdcvcWfKTC+/Tf/NJGOa27w==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/compiler-dom": "3.5.47",
++        "@vue/shared": "3.5.47"
++      }
++    },
++    "node_modules/@vue/language-core": {
++      "version": "3.4.2",
++      "resolved": "https://registry.npmjs.org/@vue/language-core/-/language-core-3.4.2.tgz",
++      "integrity": "sha512-2ocHzQNw92bumdNmGtjSkYar1qSWMMSRWq7pY/7nxrKNUJR1Lr3w8G0LCdmHnoN9W2k5yQTzjTUFkFhyeHS9sw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@volar/language-core": "2.4.33",
++        "@vue/compiler-dom": "^3.5.0",
++        "@vue/shared": "^3.5.0",
++        "alien-signals": "^3.2.1",
++        "muggle-string": "^0.4.1",
++        "path-browserify": "^1.0.1",
++        "picomatch": "^4.0.4"
++      }
++    },
++    "node_modules/@vue/reactivity": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/reactivity/-/reactivity-3.5.47.tgz",
++      "integrity": "sha512-6iuspHOyn9yenqhwELQiOeBa+JX3bpLVadwg8cwNkslqcOJZHuSUsbF7EUw92nV4ifKjZzF78EQnLThHwOnfAA==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/shared": "3.5.47"
++      }
++    },
++    "node_modules/@vue/runtime-core": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/runtime-core/-/runtime-core-3.5.47.tgz",
++      "integrity": "sha512-hd5oji/0YlB14d4kLvma8nj9q0ltYuWLS9Oi7IBNdqhNTPNxzmMRi4iRfI6X7I6uf6a7GtD7PZYdGZb/9fvixw==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/reactivity": "3.5.47",
++        "@vue/shared": "3.5.47"
++      }
++    },
++    "node_modules/@vue/runtime-dom": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/runtime-dom/-/runtime-dom-3.5.47.tgz",
++      "integrity": "sha512-uESQlsglAWF40lkSuO9Ymto+NCagWP1DbLpZpMvXNCV+AADqxuH5aaxJruy//Yuy0Vt2th/25PYcEawPl3YnBw==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/reactivity": "3.5.47",
++        "@vue/runtime-core": "3.5.47",
++        "@vue/shared": "3.5.47",
++        "csstype": "^3.2.4"
++      }
++    },
++    "node_modules/@vue/server-renderer": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/server-renderer/-/server-renderer-3.5.47.tgz",
++      "integrity": "sha512-WoHtOIi0msvWk85150TcCEWdKfeEcPO2wo8yQ0lWi1UWiNjiVWi+5ZKYhO4gHe4D5Nb0uBVBzZJOtJfS+JAstA==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/compiler-ssr": "3.5.47",
++        "@vue/runtime-dom": "3.5.47",
++        "@vue/shared": "3.5.47"
++      }
++    },
++    "node_modules/@vue/shared": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/@vue/shared/-/shared-3.5.47.tgz",
++      "integrity": "sha512-MrIBiAoWPEs9NBg2ZElTghaUMDfpVL+Zbogw31saY9vmHXShBncOAUzuYkAVASRWB3AsDhgCcn8L9LDG7Lez2Q==",
++      "license": "MIT"
++    },
++    "node_modules/alien-signals": {
++      "version": "3.2.1",
++      "resolved": "https://registry.npmjs.org/alien-signals/-/alien-signals-3.2.1.tgz",
++      "integrity": "sha512-I8FjmltrfnDFoZedi5CG8DghVYNhzb/Ijluz7tCSJH0xpd0484Kowhbb1XDYOxfJpU1p5wnM2X54dA+IfGyD1g==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/csstype": {
++      "version": "3.2.4",
++      "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
++      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==",
++      "license": "MIT"
++    },
++    "node_modules/debug": {
++      "version": "4.4.3",
++      "resolved": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
++      "integrity": "sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "ms": "^2.1.3"
++      },
++      "engines": {
++        "node": ">=6.0"
++      },
++      "peerDependenciesMeta": {
++        "supports-color": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/electron": {
++      "version": "45.7.0",
++      "resolved": "https://registry.npmjs.org/electron/-/electron-45.7.0.tgz",
++      "integrity": "sha512-NLIUxheb2Q0rw7f046PrNmL/ZcS16PVq3baFNS2qBkfnvB6W2KQc6vYxaUlbmWHHlQI7zagLGajCxzaXRwCxxw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@electron-internal/extract-zip": "^1.0.1",
++        "@electron/get": "^5.0.0",
++        "@types/node": "^24.9.0"
++      },
++      "bin": {
++        "electron": "cli.js",
++        "install-electron": "install.js"
++      },
++      "engines": {
++        "node": ">= 22.12.0"
++      }
++    },
++    "node_modules/entities": {
++      "version": "7.0.1",
++      "resolved": "https://registry.npmjs.org/entities/-/entities-7.0.1.tgz",
++      "integrity": "sha512-TWrgLOFUQTH994YUyl1yT4uyavY5nNB5muff+RtWaqNVCAK408b5ZnnbNAUEWLTCpum9w6arT70i1XdQ4UeOPA==",
++      "license": "BSD-2-Clause",
++      "engines": {
++        "node": ">=0.12"
++      },
++      "funding": {
++        "url": "https://github.com/fb55/entities?sponsor=1"
++      }
++    },
++    "node_modules/env-paths": {
++      "version": "3.0.0",
++      "resolved": "https://registry.npmjs.org/env-paths/-/env-paths-3.0.0.tgz",
++      "integrity": "sha512-dtJUTepzMW3Lm/NPxRf3wP4642UWhjL2sQxc+ym2YMj1m/H2zDNQOlezafzkHwn6sMstjHTwG6iQQsctDW/b1A==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": "^12.20.0 || ^14.13.1 || >=16.0.0"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/sindresorhus"
++      }
++    },
++    "node_modules/esbuild": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
++      "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
++      "dev": true,
++      "hasInstallScript": true,
++      "license": "MIT",
++      "bin": {
++        "esbuild": "bin/esbuild"
++      },
++      "engines": {
++        "node": ">=18"
++      },
++      "optionalDependencies": {
++        "@esbuild/aix-ppc64": "0.28.2",
++        "@esbuild/android-arm": "0.28.2",
++        "@esbuild/android-arm64": "0.28.2",
++        "@esbuild/android-x64": "0.28.2",
++        "@esbuild/darwin-arm64": "0.28.2",
++        "@esbuild/darwin-x64": "0.28.2",
++        "@esbuild/freebsd-arm64": "0.28.2",
++        "@esbuild/freebsd-x64": "0.28.2",
++        "@esbuild/linux-arm": "0.28.2",
++        "@esbuild/linux-arm64": "0.28.2",
++        "@esbuild/linux-ia32": "0.28.2",
++        "@esbuild/linux-loong64": "0.28.2",
++        "@esbuild/linux-mips64el": "0.28.2",
++        "@esbuild/linux-ppc64": "0.28.2",
++        "@esbuild/linux-riscv64": "0.28.2",
++        "@esbuild/linux-s390x": "0.28.2",
++        "@esbuild/linux-x64": "0.28.2",
++        "@esbuild/netbsd-arm64": "0.28.2",
++        "@esbuild/netbsd-x64": "0.28.2",
++        "@esbuild/openbsd-arm64": "0.28.2",
++        "@esbuild/openbsd-x64": "0.28.2",
++        "@esbuild/openharmony-arm64": "0.28.2",
++        "@esbuild/sunos-x64": "0.28.2",
++        "@esbuild/win32-arm64": "0.28.2",
++        "@esbuild/win32-ia32": "0.28.2",
++        "@esbuild/win32-x64": "0.28.2"
++      }
++    },
++    "node_modules/estree-walker": {
++      "version": "2.0.2",
++      "resolved": "https://registry.npmjs.org/estree-walker/-/estree-walker-2.0.2.tgz",
++      "integrity": "sha512-Rfkk/Mp/DL7JVje3u18FxFujQlTNR2q6QfMSMB7AvCBx91NGj/ba3kCfza0f6dVDbw7YlRf/nDrn7pQrCCyQ/w==",
++      "license": "MIT"
++    },
++    "node_modules/fdir": {
++      "version": "6.5.0",
++      "resolved": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
++      "integrity": "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=12.0.0"
++      },
++      "peerDependencies": {
++        "picomatch": "^3 || ^4"
++      },
++      "peerDependenciesMeta": {
++        "picomatch": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/fsevents": {
++      "version": "2.3.3",
++      "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.3.tgz",
++      "integrity": "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==",
++      "dev": true,
++      "hasInstallScript": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
++      }
++    },
++    "node_modules/graceful-fs": {
++      "version": "4.2.12",
++      "resolved": "https://registry.npmjs.org/graceful-fs/-/graceful-fs-4.2.12.tgz",
++      "integrity": "sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==",
++      "dev": true,
++      "license": "BlueOak-1.0.0"
++    },
++    "node_modules/magic-string": {
++      "version": "0.30.21",
++      "resolved": "https://registry.npmjs.org/magic-string/-/magic-string-0.30.21.tgz",
++      "integrity": "sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==",
++      "license": "MIT",
++      "dependencies": {
++        "@jridgewell/sourcemap-codec": "^1.5.5"
++      }
++    },
++    "node_modules/ms": {
++      "version": "2.1.3",
++      "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
++      "integrity": "sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/muggle-string": {
++      "version": "0.4.1",
++      "resolved": "https://registry.npmjs.org/muggle-string/-/muggle-string-0.4.1.tgz",
++      "integrity": "sha512-VNTrAak/KhO2i8dqqnqnAHOa3cYBwXEZe9h+D5h/1ZqFSTEFHdM65lR7RoIqq3tBBYavsOXV84NoHXZ0AkPyqQ==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/nanoid": {
++      "version": "3.3.20",
++      "resolved": "https://registry.npmjs.org/nanoid/-/nanoid-3.3.20.tgz",
++      "integrity": "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==",
++      "funding": [
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "bin": {
++        "nanoid": "bin/nanoid.cjs"
++      },
++      "engines": {
++        "node": "^10 || ^12 || ^13.7 || ^14 || >=15.0.1"
++      }
++    },
++    "node_modules/path-browserify": {
++      "version": "1.0.1",
++      "resolved": "https://registry.npmjs.org/path-browserify/-/path-browserify-1.0.1.tgz",
++      "integrity": "sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/picocolors": {
++      "version": "1.1.1",
++      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
++      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
++      "license": "ISC"
++    },
++    "node_modules/picomatch": {
++      "version": "4.0.7",
++      "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
++      "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=12"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/jonschlinkert"
++      }
++    },
++    "node_modules/postcss": {
++      "version": "8.5.35",
++      "resolved": "https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz",
++      "integrity": "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==",
++      "funding": [
++        {
++          "type": "opencollective",
++          "url": "https://opencollective.com/postcss/"
++        },
++        {
++          "type": "tidelift",
++          "url": "https://tidelift.com/funding/github/npm/postcss"
++        },
++        {
++          "type": "github",
++          "url": "https://github.com/sponsors/ai"
++        }
++      ],
++      "license": "MIT",
++      "dependencies": {
++        "nanoid": "^3.3.20",
++        "picocolors": "^1.1.1",
++        "source-map-js": "^1.3.0"
++      },
++      "engines": {
++        "node": "^10 || ^12 || >=14"
++      }
++    },
++    "node_modules/progress": {
++      "version": "2.0.3",
++      "resolved": "https://registry.npmjs.org/progress/-/progress-2.0.3.tgz",
++      "integrity": "sha512-7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=0.4.0"
++      }
++    },
++    "node_modules/rollup": {
++      "version": "4.71.1",
++      "resolved": "https://registry.npmjs.org/rollup/-/rollup-4.71.1.tgz",
++      "integrity": "sha512-5Wu/klxqKQmw8Nm0fihfD8bLQjvHMxaqp1sfJlfWg1mMkKpHcvxeBte2r3Jl1H9Dedm+BheVRtF6Arfsy0+0AQ==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/estree": "^1.0.11"
++      },
++      "bin": {
++        "rollup": "dist/bin/rollup"
++      },
++      "engines": {
++        "node": ">=18.0.0",
++        "npm": ">=8.0.0"
++      },
++      "optionalDependencies": {
++        "@rollup/rollup-android-arm-eabi": "4.71.1",
++        "@rollup/rollup-android-arm64": "4.71.1",
++        "@rollup/rollup-android-x64": "4.71.1",
++        "@rollup/rollup-darwin-arm64": "4.71.1",
++        "@rollup/rollup-darwin-x64": "4.71.1",
++        "@rollup/rollup-freebsd-arm64": "4.71.1",
++        "@rollup/rollup-freebsd-x64": "4.71.1",
++        "@rollup/rollup-linux-arm-gnueabihf": "4.71.1",
++        "@rollup/rollup-linux-arm-musleabihf": "4.71.1",
++        "@rollup/rollup-linux-arm64-gnu": "4.71.1",
++        "@rollup/rollup-linux-arm64-musl": "4.71.1",
++        "@rollup/rollup-linux-loong64-gnu": "4.71.1",
++        "@rollup/rollup-linux-loong64-musl": "4.71.1",
++        "@rollup/rollup-linux-ppc64-gnu": "4.71.1",
++        "@rollup/rollup-linux-ppc64-musl": "4.71.1",
++        "@rollup/rollup-linux-riscv64-gnu": "4.71.1",
++        "@rollup/rollup-linux-riscv64-musl": "4.71.1",
++        "@rollup/rollup-linux-s390x-gnu": "4.71.1",
++        "@rollup/rollup-linux-x64-gnu": "4.71.1",
++        "@rollup/rollup-linux-x64-musl": "4.71.1",
++        "@rollup/rollup-openbsd-x64": "4.71.1",
++        "@rollup/rollup-openharmony-arm64": "4.71.1",
++        "@rollup/rollup-win32-arm64-msvc": "4.71.1",
++        "@rollup/rollup-win32-ia32-msvc": "4.71.1",
++        "@rollup/rollup-win32-x64-gnu": "4.71.1",
++        "@rollup/rollup-win32-x64-msvc": "4.71.1",
++        "fsevents": "~2.3.2"
++      }
++    },
++    "node_modules/semver": {
++      "version": "7.8.6",
++      "resolved": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
++      "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==",
++      "dev": true,
++      "license": "ISC",
++      "bin": {
++        "semver": "bin/semver.js"
++      },
++      "engines": {
++        "node": ">=10"
++      }
++    },
++    "node_modules/source-map-js": {
++      "version": "1.3.0",
++      "resolved": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz",
++      "integrity": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==",
++      "license": "BSD-3-Clause",
++      "engines": {
++        "node": ">=6.0.0"
++      }
++    },
++    "node_modules/sumchecker": {
++      "version": "3.0.1",
++      "resolved": "https://registry.npmjs.org/sumchecker/-/sumchecker-3.0.1.tgz",
++      "integrity": "sha512-MvjXzkz/BOfyVDkG0oFOtBxHX2u3gKbMHIF/dXblZsgD3BWOFLmHovIpZY7BykJdAjcqRCBi1WYBNdEC9yI7vg==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "debug": "^4.1.0"
++      },
++      "engines": {
++        "node": ">= 8.0"
++      }
++    },
++    "node_modules/tinyglobby": {
++      "version": "0.2.17",
++      "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
++      "integrity": "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "fdir": "^6.5.0",
++        "picomatch": "^4.0.4"
++      },
++      "engines": {
++        "node": ">=12.0.0"
++      },
++      "funding": {
++        "url": "https://github.com/sponsors/SuperchupuDev"
++      }
++    },
++    "node_modules/typescript": {
++      "version": "5.9.3",
++      "resolved": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
++      "integrity": "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==",
++      "devOptional": true,
++      "license": "Apache-2.0",
++      "bin": {
++        "tsc": "bin/tsc",
++        "tsserver": "bin/tsserver"
++      },
++      "engines": {
++        "node": ">=14.17"
++      }
++    },
++    "node_modules/undici": {
++      "version": "7.30.5",
++      "resolved": "https://registry.npmjs.org/undici/-/undici-7.30.5.tgz",
++      "integrity": "sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==",
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "engines": {
++        "node": ">=20.18.1"
++      }
++    },
++    "node_modules/undici-types": {
++      "version": "7.24.6",
++      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz",
++      "integrity": "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/vite": {
++      "version": "7.3.8",
++      "resolved": "https://registry.npmjs.org/vite/-/vite-7.3.8.tgz",
++      "integrity": "sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "esbuild": "^0.27.0 || ^0.28.0",
++        "fdir": "^6.5.0",
++        "picomatch": "^4.0.3",
++        "postcss": "^8.5.6",
++        "rollup": "^4.43.0",
++        "tinyglobby": "^0.2.15"
++      },
++      "bin": {
++        "vite": "bin/vite.js"
++      },
++      "engines": {
++        "node": "^20.19.0 || >=22.12.0"
++      },
++      "funding": {
++        "url": "https://github.com/vitejs/vite?sponsor=1"
++      },
++      "optionalDependencies": {
++        "fsevents": "~2.3.3"
++      },
++      "peerDependencies": {
++        "@types/node": "^20.19.0 || >=22.12.0",
++        "jiti": ">=1.21.0",
++        "less": "^4.0.0",
++        "lightningcss": "^1.21.0",
++        "sass": "^1.70.0",
++        "sass-embedded": "^1.70.0",
++        "stylus": ">=0.54.8",
++        "sugarss": "^5.0.0",
++        "terser": "^5.16.0",
++        "tsx": "^4.8.1",
++        "yaml": "^2.4.2"
++      },
++      "peerDependenciesMeta": {
++        "@types/node": {
++          "optional": true
++        },
++        "jiti": {
++          "optional": true
++        },
++        "less": {
++          "optional": true
++        },
++        "lightningcss": {
++          "optional": true
++        },
++        "sass": {
++          "optional": true
++        },
++        "sass-embedded": {
++          "optional": true
++        },
++        "stylus": {
++          "optional": true
++        },
++        "sugarss": {
++          "optional": true
++        },
++        "terser": {
++          "optional": true
++        },
++        "tsx": {
++          "optional": true
++        },
++        "yaml": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/vscode-jsonrpc": {
++      "version": "10.0.2",
++      "resolved": "https://registry.npmjs.org/vscode-jsonrpc/-/vscode-jsonrpc-10.0.2.tgz",
++      "integrity": "sha512-U6K7wa1t8jTZf7eoHJLKSNdHE0oi9r/+/4TSXWPSLQ2FSQVMYLR5TvzQHrYjwW/lLjq0eTm+pi8vWz4jSV7o4w==",
++      "dev": true,
++      "license": "MIT",
++      "engines": {
++        "node": ">=14.17.0"
++      }
++    },
++    "node_modules/vscode-languageserver-protocol": {
++      "version": "3.18.7",
++      "resolved": "https://registry.npmjs.org/vscode-languageserver-protocol/-/vscode-languageserver-protocol-3.18.7.tgz",
++      "integrity": "sha512-5oItSZDTTehe0zXzwJCFUMso6RfUb2FWVTFfQxAesV3nTbkY1hjW3O6q8872M9TACEXFcALaU5xU37sGudYI8g==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "vscode-jsonrpc": "10.0.2",
++        "vscode-languageserver-types": "3.18.6"
++      }
++    },
++    "node_modules/vscode-languageserver-textdocument": {
++      "version": "1.0.16",
++      "resolved": "https://registry.npmjs.org/vscode-languageserver-textdocument/-/vscode-languageserver-textdocument-1.0.16.tgz",
++      "integrity": "sha512-qeNEuOi9a3qkqRf7Gfez2WL2VwlBTLCNekHBGO9kxPVUp9XuY15yfTJ9jwvOwKI0I2MhUUfZq95NSp+LK1CLQg==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/vscode-languageserver-types": {
++      "version": "3.18.6",
++      "resolved": "https://registry.npmjs.org/vscode-languageserver-types/-/vscode-languageserver-types-3.18.6.tgz",
++      "integrity": "sha512-DEDtik4YupS+nOg4JxqJ2H5ec/m4tTD9a5mGcBVGYkQKZQo1AIF3ZToiP8+A0kUzyhyqX5dMnPDEnhtmzts7GA==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/vscode-uri": {
++      "version": "3.2.0",
++      "resolved": "https://registry.npmjs.org/vscode-uri/-/vscode-uri-3.2.0.tgz",
++      "integrity": "sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==",
++      "dev": true,
++      "license": "MIT"
++    },
++    "node_modules/vue": {
++      "version": "3.5.47",
++      "resolved": "https://registry.npmjs.org/vue/-/vue-3.5.47.tgz",
++      "integrity": "sha512-eb2WX28Y895u9wSVVDXr5pvipHb3U8wSvYqoT5UUqG5idmNjT169BDnhigOfkEP+zI6nDVnhHqZgrERpJ90M0w==",
++      "license": "MIT",
++      "dependencies": {
++        "@vue/compiler-dom": "3.5.47",
++        "@vue/compiler-sfc": "3.5.47",
++        "@vue/runtime-dom": "3.5.47",
++        "@vue/server-renderer": "3.5.47",
++        "@vue/shared": "3.5.47"
++      },
++      "peerDependencies": {
++        "typescript": "*"
++      },
++      "peerDependenciesMeta": {
++        "typescript": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/vue-tsc": {
++      "version": "3.4.2",
++      "resolved": "https://registry.npmjs.org/vue-tsc/-/vue-tsc-3.4.2.tgz",
++      "integrity": "sha512-yP4id+7jiAOdSDa8eSoVEfjIhtnrq9k9f4EgL/NnxfVHuc8cIzAw2niJjwoJ1KZJht1dJUbVN4eWDsT5EZNVnA==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@volar/typescript": "2.4.33",
++        "@vue/language-core": "3.4.2"
++      },
++      "bin": {
++        "vue-tsc": "bin/vue-tsc.js"
++      },
++      "peerDependencies": {
++        "typescript": ">=5.0.0"
++      }
++    }
++  }
++}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000..4a65c99
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,31 @@
++{
++  "name": "electron-system-monitor",
++  "version": "0.1.0",
++  "private": true,
++  "description": "Read-only desktop system monitor for Windows and Linux",
++  "main": "dist-desktop/desktop/main.cjs",
++  "engines": {
++    "node": ">=22.12"
++  },
++  "scripts": {
++    "build:native": "cmake -S native -B build-native -DCMAKE_BUILD_TYPE=Release && cmake --build build-native --config Release",
++    "build:web": "vite build",
++    "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
++    "build": "npm run typecheck && npm run build:native && tsc -p tsconfig.desktop.json && npm run build:web",
++    "start": "electron .",
++    "test": "node --test tests/collector.test.cjs",
++    "test:gui": "electron . --self-test",
++    "package": "node scripts/package.cjs"
++  },
++  "dependencies": {
++    "vue": "3.5.47"
++  },
++  "devDependencies": {
++    "@types/node": "24.19.5",
++    "@vitejs/plugin-vue": "6.1.1",
++    "electron": "45.7.0",
++    "typescript": "5.9.3",
++    "vite": "7.3.8",
++    "vue-tsc": "3.4.2"
++  }
++}
+diff --git a/scripts/package.cjs b/scripts/package.cjs
+new file mode 100644
+index 0000000..cd8c0a3
+--- /dev/null
++++ b/scripts/package.cjs
+@@ -0,0 +1,28 @@
++/* Assemble an unpacked, same-platform application from the pinned Electron runtime. */
++const { cpSync, mkdirSync, mkdtempSync, copyFileSync, writeFileSync, existsSync } = require('node:fs')
++const { basename, dirname, join, resolve } = require('node:path')
++
++const root = resolve(__dirname, '..')
++const electron = require('electron')
++const electronDir = dirname(electron)
++const win = process.platform === 'win32'
++if (!win && process.platform !== 'linux') throw new Error('Only Windows and Linux are supported')
++const collector = win ? 'monitor-collector.exe' : 'monitor-collector'
++const inputs = ['dist-ui/index.html', 'dist-desktop/desktop/main.cjs', 'build-native/bin/' + collector]
++if (inputs.some(f => !existsSync(join(root, f)))) throw new Error('Run npm run build first')
++const parent = join(root, 'artifacts')
++mkdirSync(parent, {recursive:true})
++const out = mkdtempSync(join(parent, 'system-monitor-' + process.platform + '-' + process.arch + '-'))
++cpSync(electronDir, out, {recursive:true, filter: p => p !== electron && !(basename(p) === 'default_app.asar' &&
++  p === join(electronDir,'resources','default_app.asar'))})
++const exe = win ? 'SystemMonitor.exe' : 'system-monitor'
++copyFileSync(electron, join(out, exe))
++if (!win) require('node:fs').chmodSync(join(out,exe), 0o755)
++const app = join(out,'resources','app')
++mkdirSync(app,{recursive:true})
++mkdirSync(join(out,'resources','collector'),{recursive:true})
++for (const dir of ['dist-ui','dist-desktop']) cpSync(join(root,dir),join(app,dir),{recursive:true})
++copyFileSync(join(root,'build-native','bin',collector),join(out,'resources','collector',collector))
++const {name, version, description, main} = require('../package.json')
++writeFileSync(join(app,'package.json'),JSON.stringify({name,productName:'System Monitor',version,description,main},null,2)+'\n')
++console.log(join(out,exe))
+diff --git a/shared/model.cts b/shared/model.cts
+new file mode 100644
+index 0000000..938150f
+--- /dev/null
++++ b/shared/model.cts
+@@ -0,0 +1,38 @@
++export type Capacity = { used: number; total: number; percent: number }
++export type Snapshot = {
++  schema: 1; cpuUsage: number | null; memory: Capacity | null; storage: Capacity | null;
++  board: { manufacturer: string; model: string; firmware: string; biosDate: string };
++  os: { distribution: string; kernel: string; arch: string };
++  cpu: { vendor: string; model: string; physical: number; logical: number };
++  gpus: { vendor: string; model: string; vram: number | null; usage: number | null }[];
++  dimms: { slot: string; vendor: string; state: 'empty' | 'present' | 'unknown' }[];
++}
++export type MonitorState = { snapshot: Snapshot | null; status: 'connecting' | 'ready' | 'unavailable'; updatedAt: number | null }
++export type Component = { name: string; versionInfo?: string; licenseDeclared?: string; primaryPackagePurpose?: string }
++export type About = {
++  app: string; electron: string; chromium: string; node: string; platform: string;
++  sbom: { spdxVersion: string; packages: Component[] } | null
++}
++export type MonitorAPI = { read: () => Promise<MonitorState>; about: () => Promise<About> }
++const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
++const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
++const percent = (v: unknown): boolean => count(v) && v <= 100
++const str = (v: unknown): boolean => typeof v === 'string' && v.length <= 512
++const fields = (v: unknown, keys: string[]): boolean => record(v) && keys.every(k => str(v[k]))
++const capacity = (v: unknown): boolean => v === null || (record(v) && count(v.used) && count(v.total) &&
++  v.total > 0 && v.used <= v.total && percent(v.percent))
++export function parseSnapshot(line: string): Snapshot | null {
++  if (line.length > 65536) return null
++  let x: unknown
++  try { x = JSON.parse(line) } catch { return null }
++  if (!record(x) || x.schema !== 1 || !(x.cpuUsage === null || percent(x.cpuUsage)) ||
++      !capacity(x.memory) || !capacity(x.storage) ||
++      !fields(x.board, ['manufacturer','model','firmware','biosDate']) ||
++      !fields(x.os, ['distribution','kernel','arch']) ||
++      !record(x.cpu) || !fields(x.cpu, ['vendor','model']) || !count(x.cpu.physical) || !count(x.cpu.logical) ||
++      !Array.isArray(x.gpus) || x.gpus.length > 8 || !x.gpus.every(v => record(v) && fields(v,['vendor','model']) &&
++          (v.vram === null || count(v.vram)) && (v.usage === null || percent(v.usage))) ||
++      !Array.isArray(x.dimms) || x.dimms.length > 16 || !x.dimms.every(v => record(v) && fields(v,['slot','vendor']) &&
++          (v.state === 'empty' || v.state === 'unknown' || v.state === 'present'))) return null
++  return x as Snapshot
++}
+diff --git a/tests/collector.test.cjs b/tests/collector.test.cjs
+new file mode 100644
+index 0000000..1e81802
+--- /dev/null
++++ b/tests/collector.test.cjs
+@@ -0,0 +1,45 @@
++const assert = require('node:assert/strict')
++const { spawn } = require('node:child_process')
++const { once } = require('node:events')
++const { createInterface } = require('node:readline')
++const { resolve } = require('node:path')
++const { setTimeout } = require('node:timers/promises')
++const test = require('node:test')
++const { parseSnapshot } = require('../dist-desktop/shared/model.cjs')
++
++test('collector emits validated JSONL with fresh CPU samples and no unique identifiers', {timeout: 12000}, async () => {
++  const path = resolve(__dirname,'..','build-native','bin',
++    process.platform === 'win32' ? 'monitor-collector.exe' : 'monitor-collector')
++  const child = spawn(path, [], {windowsHide: true, shell: false})
++  child.stderr.resume()
++  const closed = once(child,'close')
++  const lines = createInterface({input: child.stdout})[Symbol.asyncIterator]()
++  const sample = async () => {
++    child.stdin.write('sample\n')
++    const result = await lines.next()
++    assert.equal(result.done, false)
++    const snapshot = parseSnapshot(result.value)
++    assert.ok(snapshot)
++    assert.equal('serial' in snapshot.board, false)
++    assert.ok(snapshot.gpus.every(g => !('sample_id' in g)))
++    return snapshot
++  }
++  try {
++    const first = await sample()
++    assert.equal(first.cpuUsage, null)
++    assert.ok(first.os.distribution)
++    assert.ok(first.memory?.total > 0)
++    await setTimeout(1100)
++    const live = await sample()
++    assert.ok(typeof live.cpuUsage === 'number' && live.cpuUsage >= 0 && live.cpuUsage <= 100)
++    assert.equal(parseSnapshot(JSON.stringify({...live, cpuUsage:101})), null)
++    assert.equal(parseSnapshot(JSON.stringify({...live, memory:{total:1,used:2,percent:100}})), null)
++    assert.equal(parseSnapshot(JSON.stringify({...live, gpus:Array(9).fill(live.gpus[0])})), null)
++    assert.equal(parseSnapshot('broken'), null)
++  } finally {
++    child.stdin.end()
++    if (!(await Promise.race([closed.then(() => true), setTimeout(2000, false)]))) child.kill()
++  }
++  const [code] = await closed
++  assert.equal(code, 0)
++})
+diff --git a/tsconfig.desktop.json b/tsconfig.desktop.json
+new file mode 100644
+index 0000000..8fe5652
+--- /dev/null
++++ b/tsconfig.desktop.json
+@@ -0,0 +1,7 @@
++{
++  "compilerOptions": {
++    "target":"ES2022", "module":"Node16", "moduleResolution":"Node16",
++    "outDir":"dist-desktop","rootDir":".","strict":true,"skipLibCheck":true
++  },
++  "include":["desktop/*.cts","shared/*.cts"]
++}
+diff --git a/tsconfig.json b/tsconfig.json
+new file mode 100644
+index 0000000..83042bc
+--- /dev/null
++++ b/tsconfig.json
+@@ -0,0 +1,7 @@
++{
++  "compilerOptions": {
++    "target":"ES2022","lib":["ES2022","DOM","DOM.Iterable"],"module":"ESNext",
++    "moduleResolution":"Bundler","strict":true,"skipLibCheck":true,"types":["vite/client"],"noEmit":true
++  },
++  "include":["ui/**/*.ts","ui/**/*.vue","shared/**/*.cts"]
++}
+diff --git a/ui/App.vue b/ui/App.vue
+new file mode 100644
+index 0000000..4d60b66
+--- /dev/null
++++ b/ui/App.vue
+@@ -0,0 +1,149 @@
++<script setup lang="ts">
++import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
++import type { About, Capacity, MonitorState } from '../shared/model.cjs'
++const page = ref<'dashboard' | 'about'>('dashboard')
++const tab = ref<'usage' | 'device'>('usage')
++const time = ref(new Date())
++const state = ref<MonitorState>({ snapshot: null, status: 'connecting', updatedAt: null })
++const about = ref<About | null>(null)
++const data = computed(() => state.value.snapshot)
++const width = ref(window.innerWidth)
++const wide = computed(() => width.value >= 820)
++const clock = computed(() => time.value.toLocaleTimeString('en-GB', { hour12: false }))
++const date = computed(() => {
++  const d = time.value
++  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2,'0')).join('-')
++})
++let timer: ReturnType<typeof setInterval>
++let reading = false
++let active = true
++const resize = () => { width.value = window.innerWidth }
++async function refresh() {
++  time.value = new Date()
++  if (reading) return
++  reading = true
++  try { const next = await window.monitor.read(); if (active) state.value = next }
++  catch { if (active) state.value = { snapshot: null, status: 'unavailable', updatedAt: null } }
++  finally { reading = false }
++}
++onMounted(() => {
++  window.addEventListener('resize', resize)
++  timer = setInterval(refresh, 1000)
++  void refresh()
++  if (window.monitor) void window.monitor.about().then(x => { if (active) about.value = x }).catch(() => {})
++})
++onUnmounted(() => { active = false; clearInterval(timer); window.removeEventListener('resize', resize) })
++async function handleKeys(e: KeyboardEvent) {
++  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
++  e.preventDefault()
++  tab.value = e.key === 'Home' ? 'usage' : e.key === 'End' ? 'device' : tab.value === 'usage' ? 'device' : 'usage'
++  await nextTick()
++  document.getElementById('tab-' + tab.value)?.focus()
++}
++function bytes(n: number) {
++  const i = n > 0 ? Math.min(Math.floor(Math.log(n) / Math.log(1024)), 4) : 0
++  return (n / 1024 ** i).toFixed(i === 0 ? 0 : 1) + ' ' + ['B','KiB','MiB','GiB','TiB'][i]
++}
++const amount = (v: Capacity | null | undefined) => v == null ? 'Unavailable' : bytes(v.used) + ' / ' + bytes(v.total)
++const rows = computed(() => {
++  const s = data.value
++  const rows = [{ name: 'CPU', key: 'cpu', detail: s?.cpu.model ?? 'Processor', percent: s?.cpuUsage ?? null }]
++  for (const [i, g] of (s?.gpus ?? []).entries()) rows.push({ name: 'GPU ' + (i + 1), key: 'gpu-' + i, detail: g.model, percent: g.usage })
++  if (!s?.gpus.length) rows.push({ name: 'GPU', key: 'gpu-none', detail: 'No readable adapter', percent: null })
++  rows.push({ name: 'Memory', key: 'memory', detail: amount(s?.memory), percent: s?.memory?.percent ?? null },
++            { name: 'Storage', key: 'storage', detail: amount(s?.storage), percent: s?.storage?.percent ?? null })
++  return rows
++})
++const val = (x: string | number | null | undefined) => x || 'Unavailable'
++</script>
++
++<template>
++<div class="shell" :class="{wide}">
++  <aside class="rail">
++    <div class="brand"><span aria-hidden="true" class="mark">▥</span><span v-if="wide">Monitor</span></div>
++    <nav aria-label="Primary">
++      <button id="nav-dashboard" :aria-current="page === 'dashboard' ? 'page' : undefined" @click="page = 'dashboard'">
++        <span aria-hidden="true" class="ico">▦</span><span>Dashboard</span>
++      </button>
++      <button id="nav-about" :aria-current="page === 'about' ? 'page' : undefined" @click="page = 'about'">
++        <span aria-hidden="true" class="ico">ⓘ</span><span>About</span>
++      </button>
++    </nav>
++  </aside>
++  <main class="main">
++    <header class="mast"><div><p class="eyebrow">SYSTEM MONITOR</p><h1>{{ page === 'dashboard' ? 'Dashboard' : 'About' }}</h1></div>
++      <div class="clock"><time :datetime="date + 'T' + clock">{{ clock }}</time><span>{{ date }}</span></div>
++    </header>
++    <div v-show="page === 'dashboard'" class="tabbar" role="tablist" aria-label="Dashboard views" @keydown="handleKeys">
++      <button id="tab-usage" role="tab" aria-controls="pane-usage" :aria-selected="tab === 'usage'" :tabindex="tab === 'usage' ? 0 : -1" @click="tab = 'usage'">System Usage</button>
++      <button id="tab-device" role="tab" aria-controls="pane-device" :aria-selected="tab === 'device'" :tabindex="tab === 'device' ? 0 : -1" @click="tab = 'device'">Device Info</button>
++    </div>
++    <section v-show="page === 'dashboard' && tab === 'usage'" id="pane-usage" class="pane" role="tabpanel" aria-labelledby="tab-usage" tabindex="0">
++      <div class="section-head"><h2>Live Usage</h2><span class="status" :data-status="state.status">{{ state.status === 'ready' ? 'Local · 1 s' : state.status === 'connecting' ? 'Connecting…' : 'Collector unavailable' }}</span></div>
++      <div class="metric-grid">
++        <article v-for="m in rows" :key="m.key" class="card metric">
++          <div class="metric-header"><h3>{{ m.name }}</h3><span class="metric-value">{{ m.percent === null ? 'Unavailable' : m.percent + '%' }}</span></div>
++          <p>{{ m.detail }}</p>
++          <progress v-if="m.percent !== null" :value="m.percent" max="100" :aria-label="m.name + ' utilization'" />
++          <span v-else class="missingbar" aria-hidden="true" />
++        </article>
++      </div>
++      <p class="note">GPU usage is utilization, not VRAM occupancy. Storage reflects the system volume.</p>
++    </section>
++    <section v-show="page === 'dashboard' && tab === 'device'" id="pane-device" class="pane" role="tabpanel" aria-labelledby="tab-device" tabindex="0">
++      <div class="device-grid">
++        <div class="stack">
++          <article class="card"><h2>Board Information</h2><dl>
++            <dt>Manufacturer</dt><dd>{{ val(data?.board.manufacturer) }}</dd>
++            <dt>Board model</dt><dd>{{ val(data?.board.model) }}</dd>
++            <dt>BIOS / UEFI</dt><dd>{{ val(data?.board.firmware) }}</dd>
++            <dt>BIOS Build Date</dt><dd>{{ val(data?.board.biosDate) }}</dd>
++          </dl></article>
++          <article class="card"><h2>OS Information</h2><dl>
++            <dt>Operating system</dt><dd>{{ val(data?.os.distribution) }}</dd>
++            <dt>Kernel / Build</dt><dd>{{ val(data?.os.kernel) }}</dd>
++            <dt>Architecture</dt><dd>{{ val(data?.os.arch) }}</dd>
++          </dl></article>
++        </div>
++        <div class="stack">
++          <article class="card"><h2>CPU Information</h2><dl>
++            <dt>Vendor</dt><dd>{{ val(data?.cpu.vendor) }}</dd>
++            <dt>Model</dt><dd>{{ val(data?.cpu.model) }}</dd>
++            <dt>Physical cores</dt><dd>{{ val(data?.cpu.physical) }}</dd>
++            <dt>Logical processors</dt><dd>{{ val(data?.cpu.logical) }}</dd>
++          </dl></article>
++          <article class="card"><h2>GPU Information</h2>
++            <p v-if="!data?.gpus.length">Unavailable</p>
++            <dl v-for="(g, i) in data?.gpus" :key="i">
++              <dt>GPU {{ i + 1 }}</dt><dd>{{ g.model }}</dd>
++              <dt>Vendor</dt><dd>{{ g.vendor }}</dd>
++              <dt>Dedicated VRAM</dt><dd>{{ g.vram === null ? 'Unavailable' : bytes(g.vram) }}</dd>
++            </dl>
++          </article>
++          <article class="card"><h2>DRAM Modules</h2>
++            <p v-if="!data?.dimms.length">Unavailable</p>
++            <ul v-else class="dimm-list"><li v-for="(d, i) in data.dimms" :key="i"><span>{{ d.slot }}</span><span>{{ d.state === 'empty' ? 'Empty' : d.vendor }}</span></li></ul>
++          </article>
++        </div>
++      </div>
++    </section>
++    <section v-show="page === 'about'" id="pane-about" class="pane" aria-label="About" tabindex="0">
++      <div class="stack">
++        <article class="card"><h2>Build &amp; Runtime</h2><dl>
++          <dt>Application</dt><dd>{{ val(about?.app) }}</dd>
++          <dt>Platform</dt><dd>{{ val(about?.platform) }}</dd>
++          <dt>Electron</dt><dd>{{ val(about?.electron) }}</dd>
++          <dt>Chromium</dt><dd>{{ val(about?.chromium) }}</dd>
++          <dt>Node.js</dt><dd>{{ val(about?.node) }}</dd>
++        </dl></article>
++        <article class="card"><h2>Software Bill of Materials</h2>
++          <p class="note">{{ about?.sbom?.spdxVersion ?? 'Unavailable' }} · Bundled components · Not a vulnerability scan</p>
++          <ul v-if="about?.sbom" class="components"><li v-for="p in about.sbom.packages" :key="p.name">
++            <strong>{{ p.name }}</strong><span>{{ p.versionInfo ?? 'Unspecified' }}</span><span>{{ p.licenseDeclared ?? 'NOASSERTION' }}</span><span>{{ p.primaryPackagePurpose }}</span>
++          </li></ul>
++        </article>
++      </div>
++    </section>
++  </main>
++</div>
++</template>
+diff --git a/ui/api.d.ts b/ui/api.d.ts
+new file mode 100644
+index 0000000..0e5f265
+--- /dev/null
++++ b/ui/api.d.ts
+@@ -0,0 +1,3 @@
++import type { MonitorAPI } from '../shared/model.cjs'
++declare global { interface Window { monitor: MonitorAPI } }
++export {}
+diff --git a/ui/main.ts b/ui/main.ts
+new file mode 100644
+index 0000000..4387016
+--- /dev/null
++++ b/ui/main.ts
+@@ -0,0 +1,4 @@
++import { createApp } from 'vue'
++import App from './App.vue'
++import './style.css'
++createApp(App).mount('#app')
+diff --git a/ui/style.css b/ui/style.css
+new file mode 100644
+index 0000000..1c7f573
+--- /dev/null
++++ b/ui/style.css
+@@ -0,0 +1,53 @@
++:root { font: 14px/1.45 system-ui, sans-serif; color: #e9f0fc; background: #0c1526; color-scheme: dark; --line: #2a3b55; --muted: #a9bdd7; --accent: #9acbff; }
++* { box-sizing: border-box; }
++html, body, #app { width: 100%; height: 100%; margin: 0; overflow: hidden; }
++button { font: inherit; color: inherit; cursor: pointer; }
++button:focus-visible, .pane:focus-visible { outline: 2px solid #8dd4ff; outline-offset: -2px; }
++.shell { height: 100%; display: grid; grid-template-columns: 72px minmax(0,1fr); }
++.shell.wide { grid-template-columns: 144px minmax(0,1fr); }
++.rail { background: #111d32; border-right: 1px solid var(--line); padding: 14px 6px; }
++.brand { height: 51px; display:flex; justify-content:center; align-items:center; gap: 8px; font-weight: 750; }
++.mark { font-size: 17px; color: #c8e7ff; background:#254b79; border-radius: 8px; padding: 4px 9px; }
++nav { display:grid; gap: 6px; }
++nav button { background: none; border: 1px solid transparent; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 3px; padding: 7px 1px; font-size: 10px; color: var(--muted); }
++.wide nav button { flex-direction: row; justify-content: start; padding: 7px 11px; gap: 8px; font-size: 13px; }
++nav button[aria-current="page"] { border-color: #4675aa; color:#eef7ff; background:#264978; }
++nav button:hover:not([aria-current]) { background: #1b2c46; }
++.ico { font-size: 16px; }
++.main { display:flex; flex-direction: column; min-width: 0; min-height:0; }
++.mast { display:flex; align-items:center; justify-content:space-between; padding: 13px 20px 12px; border-bottom: 1px solid var(--line); min-height: 72px; }
++.eyebrow { margin:0; letter-spacing:.15em; color:#8eaccf; font-weight:650; font-size:10px; }
++h1 { margin:0; font-size:24px; line-height:1.3; }
++.clock { display:grid; text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; font-size:11px; }
++.clock time { font-size:19px; line-height:1.25; letter-spacing:.07em; color:#e8f3ff; font-weight:650; }
++.tabbar { display:grid; grid-template-columns:1fr 1fr; padding:6px 18px 0; border-bottom:1px solid var(--line); gap:6px; }
++.tabbar button { border:0; border-bottom:3px solid transparent; background:none; padding:8px 4px; color:var(--muted); font-weight:650; }
++.tabbar button[aria-selected="true"] { border-color:#65b9ff; color:#e9f5ff; background:#152742; border-radius:6px 6px 0 0; }
++.pane { flex:1; min-height:0; overflow:auto; padding:16px; scrollbar-width:thin; scrollbar-color:#6389b4 #18263c; }
++.pane:not([style*="display: none"]) { scrollbar-gutter: stable; }
++.metric-grid,.device-grid { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:12px; }
++.wide .metric-grid,.wide .device-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
++.stack { display:grid; gap:12px; }
++.card { border:1px solid var(--line); border-radius:12px; background:#18263d; padding:12px; min-width:0; }
++.section-head,.metric-header { display:flex; gap:6px; justify-content:space-between; align-items:center; }
++.section-head { margin-bottom:10px; }
++h2,h3,p { margin:0; }
++h2,#pane-usage h3 { font-size:16px; color:var(--accent); font-weight:680; }
++.status { padding:3px 7px; border-radius:5px; font-size:11px; color:#d0b781; background:#283048; flex-shrink:0; }
++.status[data-status="ready"] { color:#94e8bc; }
++.metric { display:grid; gap:6px; min-height: 93px; }
++.metric-value { font-weight:700; font-variant-numeric:tabular-nums; text-align:right; }
++.metric p,.card p,.note { color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
++.note { margin-top:8px; }
++progress,.missingbar { width:100%; height:7px; border-radius:20px; background:#30435f; border:0; display:block; }
++progress::-webkit-progress-bar { border-radius:20px; background:#30435f; }
++progress::-webkit-progress-value { border-radius:20px; background:#5fb6f7; }
++dl { margin:8px 0 0; display:grid; grid-template-columns:minmax(90px,40%) minmax(0,1fr); gap:6px; }
++dl + dl { border-top:1px solid var(--line); padding-top:8px; }
++dt { color:var(--muted); font-size:12px; }
++dd { margin:0; overflow-wrap:anywhere; }
++.dimm-list,.components { padding:0; margin:8px 0 0; list-style:none; }
++.dimm-list li,.components li { border-top:1px solid var(--line); padding:6px 0; display:grid; gap:6px; overflow-wrap:anywhere; }
++.dimm-list li { grid-template-columns:1fr 1fr; }
++.components li { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
++.wide .components li { grid-template-columns:1.4fr .8fr 1.3fr .9fr; }
+diff --git a/vite.config.mts b/vite.config.mts
+new file mode 100644
+index 0000000..ab9dce9
+--- /dev/null
++++ b/vite.config.mts
+@@ -0,0 +1,64 @@
++import { execFileSync } from 'node:child_process'
++import { randomUUID } from 'node:crypto'
++import { readFileSync } from 'node:fs'
++import { createRequire } from 'node:module'
++import { defineConfig, type Plugin } from 'vite'
++import vue from '@vitejs/plugin-vue'
++
++const require = createRequire(import.meta.url)
++const pkg = require('./package.json') as { version: string }
++const versions = () => JSON.parse(execFileSync(require('electron') as string,
++  ['-p', 'JSON.stringify(process.versions)'],
++  { encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).trim()) as Record<string,string>
++type Dependency = { key: string; name: string; version: string; license: string; role: string; url?: string }
++function inventory(): Plugin {
++  return {
++    name: 'system-monitor-spdx',
++    generateBundle(_opts, bundle) {
++      const runtime = versions()
++      const deps: Dependency[] = [
++        { key: 'App', name: 'Electron System Monitor', version: pkg.version, license: 'NOASSERTION', role: 'APPLICATION' },
++        { key: 'Collector', name: 'Native System Monitor collector', version: pkg.version, license: 'NOASSERTION', role: 'APPLICATION' },
++        { key: 'Electron', name: 'Electron', version: runtime.electron, license: 'MIT', role: 'FRAMEWORK' },
++        { key: 'Chromium', name: 'Chromium', version: runtime.chrome, license: 'NOASSERTION', role: 'FRAMEWORK' },
++        { key: 'Node', name: 'Node.js', version: runtime.node, license: 'MIT', role: 'FRAMEWORK' }
++      ]
++      const installed = new Map<string,string>()
++      for (const chunk of Object.values(bundle)) {
++        if (chunk.type !== 'chunk') continue
++        for (const id of Object.keys(chunk.modules)) {
++          const matches = [...id.matchAll(/(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//g)]
++          const last = matches.at(-1)
++          if (!last || last[1].startsWith('.')) continue
++          installed.set(last[1], id.slice(0, last.index! + last[0].length) + 'package.json')
++        }
++      }
++      for (const [name, path] of [...installed].sort(([a], [b]) => a.localeCompare(b))) {
++        const entry = JSON.parse(readFileSync(path,'utf8')) as { version: string; license?: string }
++        deps.push({key:'Bundle-' + deps.length, name, version:entry.version, license:entry.license ?? 'NOASSERTION',
++          role:'LIBRARY', url:'https://registry.npmjs.org/' + name})
++      }
++      const ID = (k: string) => 'SPDXRef-' + k
++      const relation = (a: string, type: string, b: string) => ({spdxElementId: ID(a), relationshipType: type, relatedSpdxElement: ID(b)})
++      const doc = {
++        spdxVersion:'SPDX-2.3', dataLicense:'CC0-1.0', SPDXID:'SPDXRef-DOCUMENT',
++        name:'Electron System Monitor ' + pkg.version,
++        documentNamespace:'https://spdx.org/spdxdocs/electron-system-monitor-' + randomUUID(),
++        creationInfo:{created:new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), creators:['Tool: electron-system-monitor-build']},
++        comment:'Build inventory of direct runtime components and bundled renderer packages. It is not a CVE scan or a complete Chromium subcomponent inventory.',
++        documentDescribes:['SPDXRef-App'],
++        packages:deps.map(d => ({name:d.name, SPDXID:ID(d.key), versionInfo:d.version,
++          downloadLocation:'NOASSERTION', filesAnalyzed:false, copyrightText:'NOASSERTION',
++          licenseConcluded:'NOASSERTION', licenseDeclared:d.license, primaryPackagePurpose:d.role,
++          ...(d.url ? {homepage:d.url} : {})})),
++        relationships:[
++          relation('App','CONTAINS','Collector'), relation('App','DEPENDS_ON','Electron'),
++          relation('Electron','CONTAINS','Chromium'), relation('Electron','CONTAINS','Node'),
++          ...deps.filter(d => d.role === 'LIBRARY').map(d => relation('App','CONTAINS',d.key))
++        ]
++      }
++      this.emitFile({ type:'asset', fileName:'system-monitor.spdx.json', source: JSON.stringify(doc,null,2)+'\n' })
++    }
++  }
++}
++export default defineConfig({ base:'./', plugins:[vue(), inventory()], build:{outDir:'dist-ui', emptyOutDir:false} })
