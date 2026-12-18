@@ -1,5 +1,7 @@
 # Electron System Monitor 0.1.0
 
+<img width="834" height="811" alt="image" src="https://github.com/user-attachments/assets/ab9f7190-8719-4769-9307-28ca3c068fe8" />
+
 現有 LVGL System Monitor 的獨立桌面版本。Electron + Vue 3／TypeScript 重做視窗，沿用 LVGL 1.8.1 的平台取樣 C 原始碼；不需要安裝 LVGL、SDL2 或 FreeRTOS。原 LVGL repo 未修改。
 
 ## 功能
